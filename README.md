@@ -1,6 +1,6 @@
 # Booking bot
 
-Python 3.12 Telegram booking bot starter using aiogram 3, SQLAlchemy async and PostgreSQL. Plans are a shared catalog; tenant-owned records carry `business_id`. Booking overlap is prevented by a PostgreSQL GiST exclusion constraint for pending and confirmed bookings. The initial migration enables `btree_gist`.
+Python 3.12 multi-tenant booking bot using aiogram 3, SQLAlchemy async, PostgreSQL, Redis FSM and an arq reminder worker. `plans` is a global catalog. `days_off` and `staff_services` are tenant-scoped through `staff_id`; reminders are tenant-scoped through `booking_id`. The initial migration enables `btree_gist` and adds a PostgreSQL exclusion constraint so a staff member cannot have overlapping pending or confirmed bookings.
 
 ## Local setup
 
@@ -17,10 +17,28 @@ python -m app.main
 
 PostgreSQL and Redis must already be running and reachable through `.env`. No containers are included. `MODE` accepts `polling` or `webhook`. Run migrations manually; the application does not migrate the database on startup.
 
+In a second terminal, run the reminder worker:
+
+```bash
+cd booking-bot
+source .venv/bin/activate
+arq app.worker.arq_worker.WorkerSettings
+```
+
+In webhook mode, set `WEBHOOK_BASE_URL`, `WEBHOOK_PATH` and `WEBHOOK_SECRET`. The bot listens on port `8080`; route that port through your own proxy.
+
+## Bot commands
+
+- Customers open `https://t.me/<bot>?start=<business-slug>`, choose a language, share their contact, then choose a service, staff member, date and slot. `/my_bookings` lists future bookings and offers cancellation.
+- A company owner runs `/register`, then `/add_service`, `/add_staff`, `/set_hours <staff_id> <weekday 0-6> <HH:MM> <HH:MM>`, `/day_off <staff_id> <YYYY-MM-DD>`, and `/today`.
+- New confirmed bookings notify the company owner. The arq worker sends reminders 24 hours and 1 hour before in the business timezone.
+
+The bot supports owners and existing `business_users` records. Billing and broadcasts have database models only; their bot workflows are not part of this MVP.
+
 ## Slot tests
 
 ```bash
-pytest
+python -m pytest
 ```
 
 `app.services.slots.calculate_slots` accepts a local working date and hours, busy ranges, service duration and a day-off flag. Convert stored UTC busy intervals into the business timezone before calling it.

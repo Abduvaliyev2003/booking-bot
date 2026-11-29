@@ -1,0 +1,197 @@
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import and_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Booking, Business, Customer, DayOff, Reminder, Service, Staff, StaffService, WorkingHours
+
+
+class BookingRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def business_by_slug(self, slug: str) -> Business | None:
+        return await self.session.scalar(select(Business).where(Business.slug == slug, Business.status == "active"))
+
+    async def slug_exists(self, slug: str) -> bool:
+        return await self.session.scalar(select(Business.id).where(Business.slug == slug)) is not None
+
+    async def business_by_id(self, business_id: int) -> Business | None:
+        return await self.session.scalar(select(Business).where(Business.id == business_id, Business.status == "active"))
+
+    async def get_customer(self, business_id: int, tg_id: int) -> Customer | None:
+        return await self.session.scalar(select(Customer).where(Customer.business_id == business_id, Customer.tg_id == tg_id))
+
+    async def save_customer(self, business_id: int, tg_id: int, name: str, phone: str, language: str) -> Customer:
+        customer = await self.get_customer(business_id, tg_id)
+        if customer is None:
+            customer = Customer(business_id=business_id, tg_id=tg_id, name=name, phone=phone, language=language)
+            self.session.add(customer)
+        else:
+            customer.name, customer.phone, customer.language, customer.is_active = name, phone, language, True
+        await self.session.flush()
+        return customer
+
+    async def list_services(self, business_id: int) -> list[Service]:
+        return list((await self.session.scalars(select(Service).where(Service.business_id == business_id, Service.is_active.is_(True)).order_by(Service.id))).all())
+
+    async def list_staff(self, business_id: int, service_id: int) -> list[Staff]:
+        query = select(Staff).join(StaffService, StaffService.staff_id == Staff.id).join(Service, Service.id == StaffService.service_id).where(
+            Staff.business_id == business_id, Service.business_id == business_id, Staff.is_active.is_(True), StaffService.service_id == service_id
+        ).order_by(Staff.id)
+        return list((await self.session.scalars(query)).all())
+
+    async def service(self, business_id: int, service_id: int) -> Service | None:
+        return await self.session.scalar(select(Service).where(Service.business_id == business_id, Service.id == service_id, Service.is_active.is_(True)))
+
+    async def staff(self, business_id: int, staff_id: int, service_id: int | None = None) -> Staff | None:
+        q = select(Staff).where(Staff.business_id == business_id, Staff.id == staff_id, Staff.is_active.is_(True))
+        if service_id is not None:
+            q = q.join(StaffService, StaffService.staff_id == Staff.id).join(Service, Service.id == StaffService.service_id).where(
+                Service.business_id == business_id, StaffService.service_id == service_id
+            )
+        return await self.session.scalar(q)
+
+    async def availability_data(self, business_id: int, staff_id: int, day: date) -> tuple[list[WorkingHours], list[Booking], bool]:
+        business = await self.business_by_id(business_id)
+        if business is None:
+            return [], [], True
+        zone = ZoneInfo(business.timezone)
+        day_start = datetime.combine(day, time.min, zone).astimezone(timezone.utc)
+        day_end = datetime.combine(day + timedelta(days=1), time.min, zone).astimezone(timezone.utc)
+        hours = list((await self.session.scalars(select(WorkingHours).where(
+            WorkingHours.business_id == business_id, WorkingHours.staff_id == staff_id, WorkingHours.weekday == day.weekday()
+        ))).all())
+        bookings = list((await self.session.scalars(select(Booking).where(
+            Booking.business_id == business_id, Booking.staff_id == staff_id,
+            Booking.status.in_(["pending", "confirmed"]), Booking.start_at < day_end, Booking.end_at > day_start
+        ))).all())
+        day_off = await self.session.scalar(select(DayOff.id).join(Staff, Staff.id == DayOff.staff_id).where(
+            Staff.business_id == business_id, DayOff.staff_id == staff_id, DayOff.day == day))
+        return hours, bookings, day_off is not None
+
+    async def create_booking(self, *, business_id: int, customer_id: int, staff_id: int, service: Service, start_at: datetime) -> Booking:
+        customer = await self.session.scalar(select(Customer.id).where(Customer.business_id == business_id, Customer.id == customer_id, Customer.is_active.is_(True)))
+        staff = await self.session.scalar(select(Staff.id).where(Staff.business_id == business_id, Staff.id == staff_id, Staff.is_active.is_(True)))
+        owned_service = await self.service(business_id, service.id)
+        if customer is None or staff is None or owned_service is None:
+            raise ValueError("invalid_selection")
+        booking = Booking(business_id=business_id, customer_id=customer_id, staff_id=staff_id, service_id=service.id,
+                          start_at=start_at, end_at=start_at + timedelta(minutes=service.duration_min), price=Decimal(service.price), status="confirmed")
+        self.session.add(booking)
+        try:
+            await self.session.flush()
+        except IntegrityError:
+            await self.session.rollback()
+            raise ValueError("slot_taken") from None
+        return booking
+
+    async def add_reminders(self, business_id: int, booking: Booking) -> None:
+        now = datetime.now(timezone.utc)
+        for reminder_type, delta in (("24h", timedelta(hours=24)), ("1h", timedelta(hours=1))):
+            send_at = booking.start_at - delta
+            if send_at > now:
+                self.session.add(Reminder(booking_id=booking.id, send_at=send_at, type=reminder_type, sent=False))
+
+    async def customer_bookings(self, business_id: int, customer_id: int) -> list[Booking]:
+        return list((await self.session.scalars(select(Booking).where(Booking.business_id == business_id, Booking.customer_id == customer_id,
+            Booking.status.in_(["pending", "confirmed"]), Booking.start_at >= datetime.now(timezone.utc)).order_by(Booking.start_at))).all())
+
+    async def cancel_booking(self, business_id: int, customer_id: int, booking_id: int) -> bool:
+        booking = await self.session.scalar(select(Booking).where(Booking.business_id == business_id, Booking.customer_id == customer_id,
+            Booking.id == booking_id, Booking.status.in_(["pending", "confirmed"]), Booking.start_at > datetime.now(timezone.utc)))
+        if booking is None:
+            return False
+        booking.status = "cancelled"
+        await self.session.flush()
+        return True
+
+    async def bookings_for_day(self, business_id: int, day_start_utc: datetime, day_end_utc: datetime) -> list[Booking]:
+        return list((await self.session.scalars(select(Booking).where(Booking.business_id == business_id,
+            Booking.start_at >= day_start_utc, Booking.start_at < day_end_utc).order_by(Booking.start_at))).all())
+
+    async def active_business_ids(self) -> list[int]:
+        return list((await self.session.scalars(select(Business.id).where(Business.status == "active"))).all())
+
+    async def due_reminders(self, business_id: int, at: datetime, limit: int = 100) -> list[Reminder]:
+        query = select(Reminder).join(Booking, Booking.id == Reminder.booking_id).where(
+            Booking.business_id == business_id, Reminder.sent.is_(False), Reminder.send_at <= at
+        ).limit(limit).with_for_update(skip_locked=True, of=Reminder)
+        return list((await self.session.scalars(query)).all())
+
+    async def create_business(self, *, owner_tg_id: int, name: str, phone: str, timezone_name: str, slug: str) -> Business:
+        business = Business(owner_tg_id=owner_tg_id, name=name, phone=phone, timezone=timezone_name, slug=slug, status="active")
+        self.session.add(business)
+        await self.session.flush()
+        from app.db.models import BusinessUser
+        self.session.add(BusinessUser(business_id=business.id, tg_id=owner_tg_id, role="owner"))
+        await self.session.flush()
+        return business
+
+    async def create_service(self, business_id: int, name: str, price: Decimal, duration_min: int) -> Service:
+        item = Service(business_id=business_id, name=name, price=price, duration_min=duration_min, is_active=True)
+        self.session.add(item)
+        await self.session.flush()
+        return item
+
+    async def deactivate_service(self, business_id: int, service_id: int) -> bool:
+        item = await self.session.scalar(select(Service).where(Service.business_id == business_id, Service.id == service_id, Service.is_active.is_(True)))
+        if item is None:
+            return False
+        item.is_active = False
+        await self.session.flush()
+        return True
+
+    async def create_staff(self, business_id: int, name: str) -> Staff:
+        item = Staff(business_id=business_id, name=name, is_active=True)
+        self.session.add(item)
+        await self.session.flush()
+        return item
+
+    async def set_staff_service(self, business_id: int, staff_id: int, service_id: int) -> None:
+        if await self.staff(business_id, staff_id) is None or await self.service(business_id, service_id) is None:
+            raise ValueError("invalid_selection")
+        self.session.add(StaffService(staff_id=staff_id, service_id=service_id))
+        await self.session.flush()
+
+    async def add_day_off(self, business_id: int, staff_id: int, day: date) -> bool:
+        if await self.staff(business_id, staff_id) is None:
+            raise ValueError("invalid_staff")
+        existing = await self.session.scalar(select(DayOff.id).join(Staff, Staff.id == DayOff.staff_id).where(
+            Staff.business_id == business_id, DayOff.staff_id == staff_id, DayOff.day == day))
+        if existing:
+            return False
+        self.session.add(DayOff(staff_id=staff_id, day=day))
+        await self.session.flush()
+        return True
+
+    async def set_working_hours(self, business_id: int, staff_id: int, weekday: int, start: time, end: time) -> None:
+        from sqlalchemy import delete
+        await self.session.execute(delete(WorkingHours).where(WorkingHours.business_id == business_id, WorkingHours.staff_id == staff_id, WorkingHours.weekday == weekday))
+        self.session.add(WorkingHours(business_id=business_id, staff_id=staff_id, weekday=weekday, start_time=start, end_time=end))
+        await self.session.flush()
+
+    async def owner_business(self, owner_tg_id: int) -> Business | None:
+        from app.db.models import BusinessUser
+        q = select(Business).outerjoin(BusinessUser, and_(BusinessUser.business_id == Business.id, BusinessUser.tg_id == owner_tg_id)).where(
+            Business.status == "active", (Business.owner_tg_id == owner_tg_id) | (
+                (BusinessUser.tg_id == owner_tg_id) & BusinessUser.role.in_(["owner", "admin"])
+            )
+        ).order_by(Business.id)
+        return await self.session.scalar(q)
+
+    async def booking_notice_recipients(self, business_id: int) -> list[int]:
+        from app.db.models import BusinessUser
+        return list((await self.session.scalars(select(BusinessUser.tg_id).where(
+            BusinessUser.business_id == business_id, BusinessUser.role.in_(["owner", "admin"])
+        ).distinct())).all())
+
+    async def booking_details(self, business_id: int, booking_id: int) -> tuple[Booking, Customer, Staff, Service] | None:
+        q = select(Booking, Customer, Staff, Service).join(Customer, and_(Customer.id == Booking.customer_id, Customer.business_id == business_id)).join(
+            Staff, and_(Staff.id == Booking.staff_id, Staff.business_id == business_id)).join(Service, and_(Service.id == Booking.service_id, Service.business_id == business_id)
+        ).where(Booking.business_id == business_id, Booking.id == booking_id)
+        row = (await self.session.execute(q)).first()
+        return tuple(row) if row else None

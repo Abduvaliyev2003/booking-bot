@@ -1,0 +1,20 @@
+{
+  "welcome": "Здравствуйте! Выберите язык:", "language_saved": "Язык сохранён. Отправьте номер телефона кнопкой контакта.",
+  "register_hint": "/register — регистрация компании", "business_missing": "Компания не найдена или неактивна.", "start_link_hint": "Откройте бота по ссылке компании и выполните /start.", "slow_down": "Пожалуйста, подождите немного.",
+  "selection_invalid": "Выбор не найден или устарел.", "date_expired": "Дата устарела.", "date_invalid": "Некорректная дата.",
+  "owner_only": "Действие доступно владельцу компании или администратору.", "business_not_registered": "Компания не найдена. Сначала выполните /register.",
+  "day_off_prompt": "/day_off <staff_id> YYYY-MM-DD", "day_off_saved": "Выходной добавлен.", "day_off_invalid": "Неверный ID мастера или дата; возможно, выходной уже указан.",
+  "share_phone": "📱 Отправить контакт", "phone_required": "Отправьте телефон кнопкой контакта.",
+  "choose_service": "Выберите услугу:", "choose_staff": "Выберите мастера:", "choose_date": "Выберите дату:",
+  "choose_time": "Выберите время:", "confirm": "Подтвердить", "booking_done": "Запись подтверждена: {when}",
+  "no_services": "Пока нет доступных услуг.", "no_staff": "Для этой услуги нет мастеров.", "no_slots": "На эту дату нет свободного времени.",
+  "my_bookings": "Мои записи", "cancel": "Отменить", "cancelled": "Запись отменена.", "no_bookings": "У вас нет активных записей.",
+  "register_name": "Отправьте название компании:", "register_phone": "Отправьте номер телефона:", "register_timezone": "Отправьте часовой пояс IANA (например Asia/Tashkent):",
+  "registered": "Компания создана. Ссылка: {link}", "admin_menu": "Админ: /add_service, /remove_service, /add_staff, /set_hours, /day_off, /today",
+  "service_name": "Отправьте название услуги:", "service_price": "Отправьте цену (например 50000):", "service_duration": "Длительность в минутах:",
+  "service_added": "Услуга добавлена. ID: {id}", "service_id": "Отправьте ID услуги для удаления:", "service_removed": "Услуга удалена.",
+  "staff_name": "Отправьте имя мастера:", "staff_service": "Отправьте ID услуги мастера:", "staff_added": "Мастер связан с услугой. ID мастера: {id}",
+  "hours_args": "Часы: staff_id weekday(0=пн) HH:MM HH:MM",
+  "hours_saved": "Рабочие часы сохранены.", "today_empty": "На сегодня записей нет.", "error": "Произошла ошибка. Попробуйте ещё раз.",
+  "owner_notice": "Новая запись: {when}, {customer}, {service}", "reminder": "Напоминание: {service}, {when}"
+}

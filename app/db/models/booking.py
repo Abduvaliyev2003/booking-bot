@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Index, Numeric, String, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, func, text
 from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,9 +12,11 @@ class Booking(Base):
     __tablename__ = "bookings"
     __table_args__ = (
         Index("ix_bookings_business_start", "business_id", "start_at"),
+        CheckConstraint("end_at > start_at", name="times_ordered"),
+        CheckConstraint("status IN ('pending', 'confirmed', 'cancelled', 'done', 'no_show')", name="status_valid"),
         ExcludeConstraint(
             ("staff_id", "="),
-            (func.tstzrange(start_at, end_at, "[)"), "&&"),
+            (text("tstzrange(start_at, end_at, '[)')"), "&&"),
             where=text("status IN ('pending', 'confirmed')"),
             name="ex_bookings_staff_time_active",
             using="gist",
@@ -22,7 +24,7 @@ class Booking(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="RESTRICT"))
     staff_id: Mapped[int] = mapped_column(ForeignKey("staff.id", ondelete="RESTRICT"))
     service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))

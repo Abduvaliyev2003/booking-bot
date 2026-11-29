@@ -1,0 +1,20 @@
+{
+  "welcome": "Assalomu alaykum! Tilni tanlang:", "language_saved": "Til saqlandi. Telefon raqamingizni kontakt tugmasi orqali yuboring.",
+  "register_hint": "/register — firma ro'yxatdan o'tkazish", "business_missing": "Firma topilmadi yoki faol emas.", "start_link_hint": "Firma havolasi orqali /start qiling.", "slow_down": "Iltimos, biroz kuting.",
+  "selection_invalid": "Tanlov topilmadi yoki eskirgan.", "date_expired": "Sana eskirgan.", "date_invalid": "Sana noto'g'ri.",
+  "owner_only": "Bu amal faqat firma egasi yoki admini uchun.", "business_not_registered": "Firma topilmadi. Avval /register qiling.",
+  "day_off_prompt": "/day_off <staff_id> YYYY-MM-DD", "day_off_saved": "Dam kuni belgilandi.", "day_off_invalid": "Usta ID yoki sana noto'g'ri, yoki bu sana dam kuni sifatida kiritilgan.",
+  "share_phone": "📱 Kontaktni yuborish", "phone_required": "Iltimos, telefon raqamingizni kontakt tugmasi orqali yuboring.",
+  "choose_service": "Xizmatni tanlang:", "choose_staff": "Ustani tanlang:", "choose_date": "Sanani tanlang:",
+  "choose_time": "Bo'sh vaqtni tanlang:", "confirm": "Tasdiqlash", "booking_done": "Navbatingiz tasdiqlandi: {when}",
+  "no_services": "Hozircha xizmatlar mavjud emas.", "no_staff": "Bu xizmat uchun usta topilmadi.", "no_slots": "Bu sanada bo'sh vaqt yo'q.",
+  "my_bookings": "Mening navbatlarim", "cancel": "Bekor qilish", "cancelled": "Navbat bekor qilindi.", "no_bookings": "Faol navbatlaringiz yo'q.",
+  "register_name": "Firma nomini yuboring:", "register_phone": "Telefon raqamini yuboring:", "register_timezone": "IANA timezone yuboring (masalan Asia/Tashkent):",
+  "registered": "Firma yaratildi. Havola: {link}", "admin_menu": "Admin: /add_service, /remove_service, /add_staff, /set_hours, /day_off, /today",
+  "service_name": "Xizmat nomini yuboring:", "service_price": "Narxini yuboring (masalan 50000):", "service_duration": "Davomiyligi (daqiqada):",
+  "service_added": "Xizmat qo'shildi. ID: {id}", "service_id": "O'chirish uchun xizmat ID yuboring:", "service_removed": "Xizmat o'chirildi.",
+  "staff_name": "Usta ismini yuboring:", "staff_service": "Ustaga xizmat ID yuboring:", "staff_added": "Usta va xizmat bog'landi. Usta ID: {id}",
+  "hours_args": "Ish vaqtini kiriting: usta_id hafta_kuni(0=dush) HH:MM HH:MM",
+  "hours_saved": "Ish vaqti saqlandi.", "today_empty": "Bugun navbatlar yo'q.", "error": "Xatolik yuz berdi. Qayta urinib ko'ring.",
+  "owner_notice": "Yangi navbat: {when}, {customer}, {service}", "reminder": "Eslatma: {service}, {when}"
+}
