@@ -20,6 +20,8 @@ async def main() -> None:
         else:
             if settings.webhook_base_url is None or settings.webhook_secret is None:
                 raise ValueError("WEBHOOK_BASE_URL and WEBHOOK_SECRET are required in webhook mode")
+            if settings.webhook_base_url.scheme != "https":
+                raise ValueError("WEBHOOK_BASE_URL must use HTTPS")
             path = "/" + settings.webhook_path.strip("/")
             url = f"{str(settings.webhook_base_url).rstrip('/')}{path}"
             await bot.set_webhook(url=url, secret_token=settings.webhook_secret.get_secret_value(), allowed_updates=dispatcher.resolve_used_update_types())

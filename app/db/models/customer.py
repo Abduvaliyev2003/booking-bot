@@ -6,7 +6,10 @@ from app.db.base import Base
 
 class Customer(Base):
     __tablename__ = "customers"
-    __table_args__ = (UniqueConstraint("business_id", "tg_id"),)
+    __table_args__ = (
+        UniqueConstraint("business_id", "tg_id"),
+        UniqueConstraint("business_id", "id", name="uq_customers_business_id_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
