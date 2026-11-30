@@ -1,6 +1,8 @@
 {
-  "welcome": "Здравствуйте! Выберите язык:", "language_saved": "Язык сохранён. Отправьте номер телефона кнопкой контакта.",
-  "register_hint": "/register — регистрация компании", "business_missing": "Компания не найдена или неактивна.", "start_link_hint": "Откройте бота по ссылке компании и выполните /start.", "slow_down": "Пожалуйста, подождите немного.",
+  "welcome": "Здравствуйте! Выберите язык:", "choose_language": "Выберите язык:", "language_saved": "Язык выбран. Отправьте номер телефона.", "contact_prompt": "Отправьте телефон кнопкой «Отправить контакт».", "start_link": "Перейдите по ссылке компании.",
+  "language_uz": "O'zbekcha", "language_ru": "Русский", "blocked_business": "Компания сейчас неактивна.",
+  "greeting": "Здравствуйте, {business}!", "customer_saved": "Вы зарегистрированы.", "menu_book": "Записаться", "menu_bookings": "Мои записи", "menu_language": "Язык", "coming_soon": "Этот раздел скоро появится.",
+  "register_hint": "/register — регистрация компании", "business_missing": "Фирма не найдена", "start_link_hint": "Перейдите по ссылке компании.", "slow_down": "Пожалуйста, подождите немного.",
   "selection_invalid": "Выбор не найден или устарел.", "date_expired": "Дата устарела.", "date_invalid": "Некорректная дата.",
   "owner_only": "Действие доступно владельцу компании или администратору.", "business_not_registered": "Компания не найдена. Сначала выполните /register.",
   "day_off_prompt": "/day_off <staff_id> YYYY-MM-DD", "day_off_saved": "Выходной добавлен.", "day_off_invalid": "Неверный ID мастера или дата; возможно, выходной уже указан.",

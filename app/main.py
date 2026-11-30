@@ -7,11 +7,12 @@ from aiohttp import web
 from app.config import get_settings
 from app.db.session import engine
 from app.loader import create_dispatcher
+from app.utils.logger import configure_logging
 
 
 async def main() -> None:
     settings = get_settings()
-    logging.basicConfig(level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_logging(settings.log_level)
     bot, dispatcher, redis = create_dispatcher(settings)
     try:
         if settings.mode == "polling":

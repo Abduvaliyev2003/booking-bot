@@ -1,0 +1,24 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Business, Customer
+from app.repositories.business import BusinessRepository
+from app.repositories.customer import CustomerRepository
+
+
+class StartService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.businesses = BusinessRepository(session)
+        self.customers = CustomerRepository(session)
+
+    async def business_by_slug(self, slug: str) -> Business | None:
+        return await self.businesses.get_by_slug(slug)
+
+    async def customer(self, business_id: int, tg_id: int) -> Customer | None:
+        return await self.customers.get_by_telegram_id(business_id, tg_id)
+
+    async def save_customer_contact(
+        self, *, business_id: int, tg_id: int, name: str, phone: str, language: str,
+    ) -> Customer:
+        return await self.customers.save_contact(
+            business_id=business_id, tg_id=tg_id, name=name, phone=phone, language=language,
+        )

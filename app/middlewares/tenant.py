@@ -10,7 +10,7 @@ class TenantMiddleware(BaseMiddleware):
     async def __call__(self, handler: Callable[[Any, dict[str, Any]], Awaitable[Any]], event: Any, data: dict[str, Any]) -> Any:
         state = data.get("state")
         session: AsyncSession | None = data.get("session")
-        tenant = None
+        tenant = data.get("business")
         if state and session:
             saved = await state.get_data()
             business_id = saved.get("business_id")

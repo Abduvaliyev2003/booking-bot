@@ -4,9 +4,9 @@ from redis.asyncio import Redis
 
 from app.config import Settings
 from app.handlers import build_router
+from app.middlewares.business import BusinessMiddleware
+from app.middlewares.db_session import DbSessionMiddleware
 from app.middlewares.i18n import LocaleMiddleware
-from app.middlewares.session import DbSessionMiddleware
-from app.middlewares.tenant import TenantMiddleware
 from app.middlewares.throttling import ThrottlingMiddleware
 
 
@@ -17,13 +17,13 @@ def create_dispatcher(settings: Settings) -> tuple[Bot, Dispatcher, Redis]:
     dispatcher = Dispatcher(storage=storage)
     dispatcher.include_router(build_router())
     dispatcher.update.outer_middleware(DbSessionMiddleware())
-    locale = LocaleMiddleware()
-    dispatcher.message.outer_middleware(locale)
-    dispatcher.callback_query.outer_middleware(locale)
-    tenant = TenantMiddleware()
-    dispatcher.message.outer_middleware(tenant)
-    dispatcher.callback_query.outer_middleware(tenant)
     throttle = ThrottlingMiddleware(redis)
     dispatcher.message.outer_middleware(throttle)
     dispatcher.callback_query.outer_middleware(throttle)
+    business = BusinessMiddleware()
+    dispatcher.message.outer_middleware(business)
+    dispatcher.callback_query.outer_middleware(business)
+    locale = LocaleMiddleware()
+    dispatcher.message.outer_middleware(locale)
+    dispatcher.callback_query.outer_middleware(locale)
     return bot, dispatcher, redis
