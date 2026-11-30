@@ -10,7 +10,7 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-# Set BOT_TOKEN, DATABASE_URL and REDIS_URL in .env
+# Set BOT_TOKEN, DATABASE_URL and REDIS_URL in .env.
 alembic upgrade head
 python -m app.main
 ```
@@ -40,6 +40,8 @@ Webhook requests are checked against Telegram's secret-token header. `GET /healt
 - Business admins can send a text or photo broadcast from **Ommaviy xabar / Рассылка**. The worker sends at about 20 messages/second, deactivates blocked customers, and reports delivery totals. The Free plan allows one broadcast per month; every plan is limited to two per day.
 - Customers can use `/delete_my_data` while inside a company context. Their name and phone are anonymized and booking history remains. Phone numbers are normalized to `+998XXXXXXXXX`.
 - Superadmins listed in `SUPERADMIN_IDS` can use `/sa_stats` and `/sa_businesses` to view service metrics, block/unblock businesses, and change plans. New registrations notify configured superadmins.
+- Owners can open **Tarif va to‘lov / Тариф и оплата**. In-bot invoices use Telegram Stars (`XTR`): 650⭐ for Standard and 1,300⭐ for Pro. The local reference prices are stored in UZS tiyin: 9,900,000 tiyin (99,000 so‘m) and 19,900,000 tiyin (199,000 so‘m); Free is zero. Free/Standard/Pro limits are 50/500/5,000 bookings, 1/5/20 active staff, and 1/5/20 broadcasts per month. A purchase activates the selected plan immediately and extends the current subscription by one calendar month; no proration is calculated. Telegram requires Stars for digital services sold inside bots; no provider token or card data is handled by this adapter.
+- The arq worker checks subscription notices and expiry once daily. It warns 3 and 1 days before expiry, then preserves the paid plan for a 3-day grace period before setting the business back to Free. Existing staff, bookings, and reminder rows are retained. `/sa_payments` shows payment totals; superadmins can use `/sa_grant` for manual cash/gift subscription grants.
 - The bot handles customer and admin conversations only in private chats, so contact details and today's booking list are not posted into groups.
 - The tenant slug is kept in Redis FSM state. Blocked firms are stopped by the business middleware. The i18n middleware reads `customers.language` for that firm and injects `t(key)` into handlers.
 
@@ -72,4 +74,4 @@ pg_restore --clean --if-exists --no-owner --dbname='postgresql://user@host:5432/
 python -m pytest
 ```
 
-Slot and reminder tests mock Telegram delivery. Stage 6 tests cover review prompting, broadcast quotas, superadmin authorization, and Uzbek phone normalization.
+Tests cover slot calculation, mocked reminder/review delivery, broadcast quotas, superadmin authorization, Uzbek phone normalization, Stars payment validation and idempotency, subscription extension/expiry, grace periods, and plan limits. Telegram payment API calls are not sent by the tests.

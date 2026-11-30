@@ -16,6 +16,7 @@ from app.keyboards.customer import (
 )
 from app.keyboards.reply import contact_keyboard
 from app.services.booking import BookingConflictError, BookingLimitReachedError, BookingService
+from app.keyboards.billing import upgrade_keyboard
 from app.states.booking import BookingFlow
 from app.utils.i18n import Translator
 
@@ -256,7 +257,7 @@ async def confirm_booking(callback: CallbackQuery, state: FSMContext, session: A
     except BookingLimitReachedError:
         await callback.message.answer(t("booking_limit_reached"))
         try:
-            await bot.send_message(business.owner_tg_id, t("owner_booking_limit_notice"))
+            await bot.send_message(business.owner_tg_id, t("owner_booking_limit_notice"), reply_markup=upgrade_keyboard(t))
         except Exception:
             logger.exception("Failed to notify owner about booking quota", extra={"business_id": business.id})
         await callback.answer()

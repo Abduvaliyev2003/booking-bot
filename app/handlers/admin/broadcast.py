@@ -1,6 +1,6 @@
 import logging
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.db.models import Business
 from app.filters.roles import IsBusinessAdmin, LocalizedText
 from app.services.broadcasts import BroadcastLimitError, BroadcastService
+from app.keyboards.billing import upgrade_keyboard
 from app.states.broadcast import BroadcastFlow
 from app.utils.i18n import Translator
 
@@ -75,7 +76,7 @@ async def unsupported_content(message: Message, t: Translator) -> None:
 
 
 @router.callback_query(BroadcastCallback.filter(), IsBusinessAdmin())
-async def confirm(callback: CallbackQuery, callback_data: BroadcastCallback, business: Business, state: FSMContext, session: AsyncSession, t: Translator, lang: str) -> None:
+async def confirm(callback: CallbackQuery, callback_data: BroadcastCallback, business: Business, state: FSMContext, session: AsyncSession, bot: Bot, t: Translator, lang: str) -> None:
     if await state.get_state() != BroadcastFlow.preview.state:
         await callback.answer(t("broadcast_stale"), show_alert=True)
         return
@@ -99,7 +100,12 @@ async def confirm(callback: CallbackQuery, callback_data: BroadcastCallback, bus
         finally:
             await pool.aclose()
     except BroadcastLimitError:
-        await callback.answer(t("broadcast_limit"), show_alert=True)
+        await callback.message.answer(t("broadcast_limit_upgrade"), reply_markup=upgrade_keyboard(t))
+        try:
+            await bot.send_message(business.owner_tg_id, t("broadcast_limit_upgrade"), reply_markup=upgrade_keyboard(t))
+        except Exception:
+            logger.exception("Failed to notify owner about broadcast limit", extra={"business_id": business.id})
+        await callback.answer()
         return
     except Exception:
         logger.exception("Could not queue business broadcast", extra={"business_id": business.id})

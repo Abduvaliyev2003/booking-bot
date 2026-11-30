@@ -9,6 +9,7 @@ from app.repositories.booking import BookingRepository
 from app.repositories.reminder import ReminderRepository
 from app.services.slots import TimeRange, calculate_slots, get_free_slots, merge_staff_slots
 from app.utils.slug import slugify
+from app.services.limits import can_create_booking
 
 
 BOOKING_HORIZON_DAYS = 14
@@ -218,10 +219,9 @@ class BookingService:
         next_month_utc = next_month.astimezone(timezone.utc)
         await self.repo.lock_business_month(business_id, month_start.strftime("%Y-%m"))
         plan = await self.repo.plan_for_business(business_id)
-        if plan is not None and plan.max_bookings is not None:
-            used = await self.repo.monthly_booking_count(business_id, month_start_utc, next_month_utc)
-            if used >= plan.max_bookings:
-                raise BookingLimitReachedError
+        used = await self.repo.monthly_booking_count(business_id, month_start_utc, next_month_utc)
+        if not can_create_booking(plan, used):
+            raise BookingLimitReachedError
         utc_start = start_at.astimezone(timezone.utc)
         local_day = utc_start.astimezone(ZoneInfo(business.timezone)).date()
         if staff_id is not None:

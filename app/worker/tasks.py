@@ -6,14 +6,18 @@ from app.db.session import SessionFactory
 from app.repositories.reminder import ReminderRepository
 from app.repositories.review import ReviewRepository
 from app.repositories.broadcast import BroadcastRepository
+from app.repositories.subscription import SubscriptionRepository
+from app.repositories.plan import PlanRepository
 from app.services.reminders import RateLimiter, RedisSendRateLimiter, ReminderService
 from app.services.reviews import ReviewService
+from app.services.limits import SUBSCRIPTION_GRACE_DAYS, subscription_expired, subscription_in_grace
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import asyncio
 import logging
 from sqlalchemy import select
 from app.db.models import Business
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 
@@ -126,4 +130,52 @@ async def dispatch_pending_broadcasts(ctx: dict[str, object]) -> int:
         if job is not None:
             enqueued += 1
     return enqueued
+
+
+async def process_subscription_lifecycle(ctx: dict[str, object]) -> int:
+    bot = ctx.get("bot")
+    if not isinstance(bot, Bot):
+        raise TypeError("worker context has no Bot")
+    now = datetime.now(timezone.utc)
+    changed = 0
+    async with SessionFactory() as session:
+        subscriptions = SubscriptionRepository(session)
+        free_plan = await PlanRepository(session).free()
+        if free_plan is None:
+            logger.error("Free plan missing; cannot process subscription expiry")
+            return 0
+        rows = await subscriptions.lifecycle_rows(now + timedelta(days=3), limit=100)
+        for subscription, business, plan in rows:
+            end = subscription.ends_at
+            if end is None:
+                continue
+            language = await subscriptions.owner_language(business.id, business.owner_tg_id)
+            from app.utils.i18n import translator
+            t = translator(language)
+            local_end = end.astimezone(ZoneInfo(business.timezone)).strftime("%d.%m.%Y %H:%M")
+            try:
+                if now < end:
+                    if not subscription.reminder_3d_sent and now >= end - timedelta(days=3):
+                        await bot.send_message(business.owner_tg_id, t("billing_reminder_3d", plan=plan.name, ends_at=local_end))
+                        await subscriptions.update_notice_flag(business.id, subscription.id, "reminder_3d_sent", True)
+                        changed += 1
+                    if not subscription.reminder_1d_sent and now >= end - timedelta(days=1):
+                        await bot.send_message(business.owner_tg_id, t("billing_reminder_1d", plan=plan.name, ends_at=local_end))
+                        await subscriptions.update_notice_flag(business.id, subscription.id, "reminder_1d_sent", True)
+                        changed += 1
+                elif subscription_in_grace(end, now):
+                    today = now.astimezone(ZoneInfo(business.timezone)).date()
+                    if subscription.grace_notified_on != today:
+                        await bot.send_message(business.owner_tg_id, t("billing_grace_notice", plan=plan.name))
+                        await subscriptions.update_notice_flag(business.id, subscription.id, "grace_notified_on", today)
+                        changed += 1
+                elif subscription_expired(end, now):
+                    await subscriptions.mark_expired(business.id, subscription.id)
+                    await subscriptions.downgrade_if_last_paid(subscription, business.id, free_plan.id, now)
+                    await bot.send_message(business.owner_tg_id, t("billing_expired_notice", plan=free_plan.name))
+                    changed += 1
+            except Exception:
+                logger.exception("Subscription lifecycle notification failed", extra={"business_id": business.id, "subscription_id": subscription.id})
+        await session.commit()
+    return changed
     

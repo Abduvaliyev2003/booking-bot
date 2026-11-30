@@ -1,9 +1,11 @@
 import logging
 
-from aiogram import Router
+from aiogram import Bot, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.db.models import Business
+from app.keyboards.billing import upgrade_keyboard
 
 from app.filters.roles import IsBusinessAdmin, LocalizedText
 from app.keyboards.admin import StaffCallback, StaffServiceCallback, schedule_days_keyboard, staff_detail_keyboard, staff_list_keyboard, staff_services_keyboard
@@ -71,14 +73,19 @@ async def staff_action(callback: CallbackQuery, callback_data: StaffCallback, st
 
 
 @router.message(StaffAdminFlow.name, IsBusinessAdmin())
-async def add_staff_name(message: Message, state: FSMContext, session: AsyncSession, business_id: int, t: Translator) -> None:
+async def add_staff_name(message: Message, state: FSMContext, session: AsyncSession, business_id: int, business: Business, bot: Bot, t: Translator) -> None:
     name = (message.text or "").strip()
     if not name or len(name) > 200:
         await message.answer(t("admin_staff_name_invalid")); return
     try:
         await CatalogService(session).add_staff(business_id, name)
     except StaffLimitReachedError:
-        await message.answer(t("admin_staff_limit")); return
+        await message.answer(t("admin_staff_limit"), reply_markup=upgrade_keyboard(t))
+        try:
+            await bot.send_message(business.owner_tg_id, t("admin_staff_limit"), reply_markup=upgrade_keyboard(t))
+        except Exception:
+            logger.exception("Failed to notify owner about staff quota", extra={"business_id": business_id})
+        return
     except Exception:
         logger.exception("Could not create staff", extra={"business_id": business_id})
         await message.answer(t("error")); return

@@ -11,8 +11,8 @@ class BroadcastRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def plan_name(self, business_id: int) -> str | None:
-        return await self.session.scalar(select(Plan.name).join(Business, Business.plan_id == Plan.id).where(Business.id == business_id))
+    async def plan_for_business(self, business_id: int) -> Plan | None:
+        return await self.session.scalar(select(Plan).join(Business, Business.plan_id == Plan.id).where(Business.id == business_id))
 
     async def counts(self, business_id: int, month_start: datetime, day_start: datetime) -> tuple[int, int]:
         month = await self.session.scalar(select(func.count(Broadcast.id)).where(Broadcast.business_id == business_id, Broadcast.created_at >= month_start)) or 0

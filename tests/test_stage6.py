@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.filters import superadmin as superadmin_filter
-from app.services.broadcasts import BroadcastLimitError, check_broadcast_limits
+from app.services.limits import can_broadcast
 from app.services.reviews import ReviewService
 from app.utils.phone import normalize_uzbek_phone
 
@@ -28,13 +28,11 @@ def test_invalid_phone_is_rejected(raw: str) -> None:
         normalize_uzbek_phone(raw)
 
 
-def test_broadcast_limits_for_free_and_daily_cap() -> None:
-    check_broadcast_limits(plan_name="Free", monthly_count=0, daily_count=1)
-    with pytest.raises(BroadcastLimitError):
-        check_broadcast_limits(plan_name="Free", monthly_count=1, daily_count=0)
-    with pytest.raises(BroadcastLimitError):
-        check_broadcast_limits(plan_name="Pro", monthly_count=20, daily_count=2)
-    check_broadcast_limits(plan_name="Pro", monthly_count=20, daily_count=1)
+def test_broadcast_limits_for_free_and_paid_plans() -> None:
+    assert can_broadcast(SimpleNamespace(max_broadcasts=1), 0)
+    assert not can_broadcast(SimpleNamespace(max_broadcasts=1), 1)
+    assert can_broadcast(SimpleNamespace(max_broadcasts=5), 4)
+    assert not can_broadcast(SimpleNamespace(max_broadcasts=5), 5)
 
 
 @pytest.mark.asyncio

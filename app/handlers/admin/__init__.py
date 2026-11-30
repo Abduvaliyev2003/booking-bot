@@ -1,12 +1,13 @@
 from aiogram import Router
 
-from app.handlers.admin import bookings, broadcast, commands, customers, menu, register, reviews, schedule, services, staff, today
+from app.handlers.admin import billing, bookings, broadcast, commands, customers, menu, register, reviews, schedule, services, staff, today
 
 router = Router(name="admin")
 router.include_router(register.router)
 router.include_router(today.router)
 router.include_router(reviews.router)
 router.include_router(broadcast.router)
+router.include_router(billing.router)
 router.include_router(bookings.router)
 router.include_router(customers.router)
 router.include_router(menu.router)

@@ -64,6 +64,7 @@ def admin_menu_keyboard(t: Translator) -> ReplyKeyboardMarkup:
             [KeyboardButton(text=t("admin_schedule")), KeyboardButton(text=t("admin_today"))],
             [KeyboardButton(text=t("admin_tomorrow")), KeyboardButton(text=t("admin_customers"))],
             [KeyboardButton(text=t("admin_reviews")), KeyboardButton(text=t("admin_broadcast"))],
+            [KeyboardButton(text=t("admin_billing"))],
             [KeyboardButton(text=t("admin_customer_link"))],
         ],
         resize_keyboard=True,

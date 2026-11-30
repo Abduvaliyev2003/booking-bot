@@ -8,6 +8,7 @@ from app.repositories.business import BusinessRepository
 from app.repositories.service import ServiceRepository
 from app.repositories.staff import StaffRepository
 from app.repositories.working_hours import WorkingHoursRepository
+from app.services.limits import can_add_staff
 
 
 class StaffLimitReachedError(Exception):
@@ -64,8 +65,7 @@ class CatalogService:
             raise ValueError("invalid_staff_name")
         await self.staff.acquire_staff_limit_lock(business_id)
         plan = await self.businesses.plan_for_business(business_id)
-        max_staff = plan.max_staff if plan else 1
-        if await self.staff.count_active(business_id) >= max_staff:
+        if not can_add_staff(plan, await self.staff.count_active(business_id)):
             raise StaffLimitReachedError
         return await self.staff.create(business_id, clean_name)
 

@@ -11,6 +11,9 @@ from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.booking import BookingService
+from app.services.catalog import CatalogService, StaffLimitReachedError
+from app.keyboards.billing import upgrade_keyboard
+from app.utils.i18n import translator
 from app.states.flows import RemoveServiceFlow, ServiceFlow, StaffFlow
 
 router = Router(name="admin")
@@ -124,7 +127,13 @@ async def staff_service(message: Message, state: FSMContext, session: AsyncSessi
         await message.answer(tr["staff_service"])
         return
     data = await state.get_data()
-    staff = await repo.create_staff(business.id, data["staff_name"])
+    try:
+        staff = await CatalogService(session).add_staff(business.id, data["staff_name"])
+    except StaffLimitReachedError:
+        await state.clear()
+        lang = "ru" if (message.from_user.language_code or "").lower().startswith("ru") else "uz"
+        await message.answer(translator(lang)("admin_staff_limit"), reply_markup=upgrade_keyboard(translator(lang)))
+        return
     await repo.set_staff_service(business.id, staff.id, service_id)
     await state.clear()
     await message.answer(tr["staff_added"].format(id=staff.id))

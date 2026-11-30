@@ -9,7 +9,7 @@ from app.db.session import engine
 from app.services.reminders import SendRateLimiter
 from app.utils.logger import configure_logging
 from app.utils.sentry import configure_sentry
-from app.worker.tasks import dispatch_pending_broadcasts, send_broadcast, send_due_reminders, send_due_reviews
+from app.worker.tasks import dispatch_pending_broadcasts, process_subscription_lifecycle, send_broadcast, send_due_reminders, send_due_reviews
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +32,13 @@ async def shutdown(ctx: dict[str, object]) -> None:
 
 
 class WorkerSettings:
-    functions = [send_due_reminders, send_due_reviews, send_broadcast, dispatch_pending_broadcasts]
-    cron_jobs = [cron(send_due_reminders, minute=set(range(60)), second=0), cron(send_due_reviews, minute=set(range(60)), second=15), cron(dispatch_pending_broadcasts, minute=set(range(60)), second=30)]
+    functions = [send_due_reminders, send_due_reviews, send_broadcast, dispatch_pending_broadcasts, process_subscription_lifecycle]
+    cron_jobs = [
+        cron(send_due_reminders, minute=set(range(60)), second=0),
+        cron(send_due_reviews, minute=set(range(60)), second=15),
+        cron(dispatch_pending_broadcasts, minute=set(range(60)), second=30),
+        cron(process_subscription_lifecycle, weekday=set(range(7)), hour=0, minute=10, second=0),
+    ]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     on_startup = startup
     on_shutdown = shutdown
