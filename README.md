@@ -26,6 +26,7 @@ arq app.worker.settings.WorkerSettings
 ```
 
 In webhook mode, set `WEBHOOK_BASE_URL`, `WEBHOOK_PATH` and `WEBHOOK_SECRET`. The bot listens on port `8080`; route that port through your own proxy.
+Webhook requests are checked against Telegram's secret-token header. `GET /health` checks both PostgreSQL and Redis and responds with HTTP 200 or 503. Configure `SUPERADMIN_IDS` as comma-separated Telegram numeric IDs. `SENTRY_DSN` is optional.
 
 ## Bot commands
 
@@ -35,15 +36,40 @@ In webhook mode, set `WEBHOOK_BASE_URL`, `WEBHOOK_PATH` and `WEBHOOK_SECRET`. Th
 - Owners and `business_users` with the `owner` or `admin` role can open `/admin` or tap **Boshqaruv / Управление**. The menu provides service creation/editing/deactivation, staff creation/deactivation and service assignment, weekly hours, days off with a reason, today’s and tomorrow’s bookings with staff filters, booking status updates, customer search/cards, and the customer link.
 - `/add_service`, `/add_staff`, `/set_hours <staff_id> <weekday 0-6> <HH:MM> <HH:MM>`, `/day_off <staff_id> <YYYY-MM-DD>`, and `/today` legacy commands remain available.
 - New confirmed bookings notify the company owner. The arq worker sends reminders 24 hours and 1 hour before in the business timezone.
+- The worker also asks for a rating two hours after a completed appointment. Business admins can read the average and recent reviews from **Sharhlar / Отзывы**.
+- Business admins can send a text or photo broadcast from **Ommaviy xabar / Рассылка**. The worker sends at about 20 messages/second, deactivates blocked customers, and reports delivery totals. The Free plan allows one broadcast per month; every plan is limited to two per day.
+- Customers can use `/delete_my_data` while inside a company context. Their name and phone are anonymized and booking history remains. Phone numbers are normalized to `+998XXXXXXXXX`.
+- Superadmins listed in `SUPERADMIN_IDS` can use `/sa_stats` and `/sa_businesses` to view service metrics, block/unblock businesses, and change plans. New registrations notify configured superadmins.
 - The bot handles customer and admin conversations only in private chats, so contact details and today's booking list are not posted into groups.
 - The tenant slug is kept in Redis FSM state. Blocked firms are stopped by the business middleware. The i18n middleware reads `customers.language` for that firm and injects `t(key)` into handlers.
 
-Admin callbacks verify each service and staff ID against the active tenant. Business creation writes the business and owner membership in one database transaction. Billing and broadcasts have database models only; their bot workflows are not part of this MVP.
+Admin callbacks verify IDs against the active tenant. User-provided broadcast and review text has strict length limits. Messages use Telegram's plain-text mode, so user input is not interpreted as HTML.
+
+## Database backup
+
+Install the PostgreSQL client tools and expose `DATABASE_URL` to the script (it understands the `postgresql+asyncpg://` application URL):
+
+```bash
+mkdir -p backups
+DATABASE_URL='postgresql+asyncpg://user:pass@host:5432/dbname' ./scripts/backup_db.sh
+```
+
+The script creates a custom-format dump under `./backups/`, keeps the latest 14 dumps, and does not print database credentials. A daily cron entry at 02:30 UTC:
+
+```cron
+30 2 * * * cd /path/to/booking-bot && set -a && . /etc/booking-bot/backup.env && set +a && ./scripts/backup_db.sh >> /var/log/booking-bot-backup.log 2>&1
+```
+
+Restore with `pg_restore` after setting a protected `PGPASSFILE` (or `PGPASSWORD`) and replacing the target connection values. This overwrites objects with matching names:
+
+```bash
+pg_restore --clean --if-exists --no-owner --dbname='postgresql://user@host:5432/dbname' backups/booking-YYYYMMDDTHHMMSSZ.dump
+```
 
 ## Slot and reminder tests
 
 ```bash
-python -m pytest tests/test_slots.py tests/test_reminders.py
+python -m pytest
 ```
 
-`app.services.slots.get_free_slots` accepts a local working date, working-hour periods, UTC busy intervals, service duration and a day-off flag. It returns UTC-aware start times; convert to the business timezone only for display. `merge_staff_slots` unions availability and assigns one suitable staff member to each time. Reminder-service tests mock Telegram delivery and cover successful/duplicate delivery, canceled or expired bookings, blocked users, and flood-limit retry.
+Slot and reminder tests mock Telegram delivery. Stage 6 tests cover review prompting, broadcast quotas, superadmin authorization, and Uzbek phone normalization.

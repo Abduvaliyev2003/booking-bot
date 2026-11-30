@@ -2,12 +2,33 @@ from collections.abc import Iterable
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+from aiogram.filters.callback_data import CallbackData
 
 from app.db.models import Booking, Service, Staff
 from app.utils.i18n import Translator
+
+
+class ReviewCallback(CallbackData, prefix="rev"):
+    action: str
+    business_id: int
+    booking_id: int
+    rating: int
+
+
+def review_rating_keyboard(business_id: int, booking_id: int, t: Translator) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for rating in range(1, 6):
+        builder.button(text="⭐" * rating, callback_data=ReviewCallback(action="rate", business_id=business_id, booking_id=booking_id, rating=rating).pack())
+    builder.adjust(5)
+    return builder.as_markup()
+
+
+def review_comment_keyboard(business_id: int, booking_id: int, rating: int, t: Translator) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text=t("review_skip_comment"), callback_data=ReviewCallback(action="skip", business_id=business_id, booking_id=booking_id, rating=rating).pack())
+    return builder.as_markup()
 
 
 class BookingCallback(CallbackData, prefix="book"):

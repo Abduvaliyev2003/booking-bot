@@ -4,6 +4,7 @@ from app.db.models import Business
 from app.repositories.business import BusinessRepository
 from app.repositories.business_user import BusinessUserRepository
 from app.utils.slug import slugify
+from app.utils.phone import normalize_uzbek_phone
 
 
 class OwnerAlreadyRegisteredError(Exception):
@@ -23,8 +24,11 @@ class BusinessService:
         self, *, owner_tg_id: int, name: str, phone: str, timezone_name: str,
     ) -> Business:
         clean_name = name.strip()
-        clean_phone = phone.strip()
-        if not clean_name or len(clean_name) > 200 or not clean_phone or len(clean_phone) > 32:
+        try:
+            clean_phone = normalize_uzbek_phone(phone)
+        except ValueError:
+            raise ValueError("invalid_business_details") from None
+        if not clean_name or len(clean_name) > 200:
             raise ValueError("invalid_business_details")
 
         await self.businesses.lock_registration(owner_tg_id)

@@ -66,17 +66,19 @@ redis.call('PEXPIRE', KEYS[1], 3000)
 return wait_ms
 """
 
-    def __init__(self, redis: Any, *, messages_per_second: float = 25.0) -> None:
+    def __init__(self, redis: Any, *, messages_per_second: float = 25.0, key: str = "booking-bot:telegram-send-rate") -> None:
         self.redis = redis
         self._rate_per_ms = messages_per_second / 1000
+        self._capacity = max(1, int(messages_per_second))
+        self._key = key
 
     async def acquire(self) -> None:
         import time
 
         while True:
             wait_ms = await self.redis.eval(
-                self._SCRIPT, 1, "booking-bot:reminder-send-rate",
-                int(time.time() * 1000), 25, self._rate_per_ms,
+                self._SCRIPT, 1, self._key,
+                int(time.time() * 1000), self._capacity, self._rate_per_ms,
             )
             if float(wait_ms) <= 0:
                 return

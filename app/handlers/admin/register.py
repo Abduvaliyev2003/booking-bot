@@ -14,6 +14,8 @@ from app.repositories.business_user import BusinessUserRepository
 from app.services.business import BusinessService, FreePlanUnavailableError, OwnerAlreadyRegisteredError
 from app.states.admin import RegisterBusinessFlow
 from app.utils.i18n import Translator, translator
+from app.config import get_settings
+from app.utils.phone import normalize_uzbek_phone
 
 router = Router(name="admin_register")
 logger = logging.getLogger(__name__)
@@ -58,7 +60,12 @@ async def phone_text(message: Message, state: FSMContext, t: Translator) -> None
 
 
 async def _save_phone(message: Message, state: FSMContext, phone: str, t: Translator) -> None:
-    await state.update_data(reg_phone=phone[:32])
+    try:
+        normalized = normalize_uzbek_phone(phone)
+    except ValueError:
+        await message.answer(t("admin_register_phone_invalid"))
+        return
+    await state.update_data(reg_phone=normalized)
     await state.set_state(RegisterBusinessFlow.confirm)
     await message.answer(t("admin_register_timezone_prompt"), reply_markup=timezone_keyboard(t))
 
@@ -132,4 +139,9 @@ async def confirm(callback: CallbackQuery, callback_data: RegisterConfirmCallbac
     await state.clear()
     await state.update_data(business_id=business.id, business_slug=business.slug, language=data.get("language", "uz"))
     await callback.message.answer(t("admin_register_done", link=link))
+    for admin_id in get_settings().superadmin_ids:
+        try:
+            await bot.send_message(admin_id, t("sa_new_business", name=business.name, slug=business.slug, owner=business.owner_tg_id))
+        except Exception:
+            logger.exception("Could not notify superadmin about new business", extra={"business_id": business.id, "superadmin_id": admin_id})
     await callback.answer()

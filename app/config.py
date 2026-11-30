@@ -1,8 +1,9 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import AnyHttpUrl, Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic import field_validator
 
 
 class Settings(BaseSettings):
@@ -17,6 +18,15 @@ class Settings(BaseSettings):
     webhook_secret: SecretStr | None = None
     bot_username: str | None = None
     log_level: str = Field(default="INFO")
+    superadmin_ids: Annotated[list[int], NoDecode] = Field(default_factory=list)
+    sentry_dsn: SecretStr | None = None
+
+    @field_validator("superadmin_ids", mode="before")
+    @classmethod
+    def parse_superadmin_ids(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [int(part.strip()) for part in value.split(",") if part.strip()]
+        return value
 
 
 @lru_cache

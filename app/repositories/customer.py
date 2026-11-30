@@ -1,8 +1,9 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Customer
+from app.utils.phone import normalize_uzbek_phone
 
 
 class CustomerRepository:
@@ -24,6 +25,7 @@ class CustomerRepository:
         phone: str,
         language: str,
     ) -> Customer:
+        phone = normalize_uzbek_phone(phone)
         statement = insert(Customer).values(
             business_id=business_id,
             tg_id=tg_id,
@@ -39,3 +41,10 @@ class CustomerRepository:
         if customer is None:
             raise RuntimeError("Customer upsert returned no row")
         return customer
+
+    async def anonymize(self, business_id: int, tg_id: int) -> bool:
+        result = await self.session.execute(
+            update(Customer).where(Customer.business_id == business_id, Customer.tg_id == tg_id)
+            .values(name="O'chirilgan foydalanuvchi", phone="", is_active=False)
+        )
+        return bool(result.rowcount)

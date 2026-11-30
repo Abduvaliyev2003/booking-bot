@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Numeric, String, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Numeric, String, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -13,6 +13,7 @@ class Booking(Base):
     __table_args__ = (
         Index("ix_bookings_business_start", "business_id", "start_at"),
         Index("ix_bookings_business_created", "business_id", "created_at"),
+        UniqueConstraint("business_id", "id", name="uq_bookings_business_id_id"),
         CheckConstraint("end_at > start_at", name="times_ordered"),
         CheckConstraint("status IN ('pending', 'confirmed', 'cancelled', 'done', 'no_show')", name="status_valid"),
         ForeignKeyConstraint(["business_id", "customer_id"], ["customers.business_id", "customers.id"], ondelete="RESTRICT"),
@@ -37,3 +38,4 @@ class Booking(Base):
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     status: Mapped[str] = mapped_column(String(16), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    review_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

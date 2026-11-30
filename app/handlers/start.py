@@ -8,6 +8,7 @@ from app.db.models import Business
 from app.keyboards.inline import language_keyboard
 from app.keyboards.reply import contact_keyboard, main_menu_keyboard
 from app.services.start import StartService
+from app.utils.phone import normalize_uzbek_phone
 from app.utils.i18n import Translator, translator
 
 router = Router(name="start")
@@ -77,11 +78,16 @@ async def save_customer_contact(
     if message.contact.user_id != message.from_user.id:
         await message.answer(t("phone_required"))
         return
+    try:
+        phone = normalize_uzbek_phone(message.contact.phone_number)
+    except ValueError:
+        await message.answer(t("phone_invalid"))
+        return
     await StartService(session).save_customer_contact(
         business_id=business.id,
         tg_id=message.from_user.id,
         name=message.from_user.full_name,
-        phone=message.contact.phone_number,
+        phone=phone,
         language=data["language"],
     )
     await state.update_data(language=data["language"])
