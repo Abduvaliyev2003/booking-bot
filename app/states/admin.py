@@ -27,3 +27,7 @@ class ScheduleAdminFlow(StatesGroup):
     end_time = State()
     day_off_date = State()
     day_off_reason = State()
+
+
+class AdminCustomerFlow(StatesGroup):
+    search = State()

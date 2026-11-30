@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Booking, Business, Customer, Service, Staff
 from app.repositories.booking import BookingRepository
+from app.repositories.reminder import ReminderRepository
 from app.services.slots import TimeRange, calculate_slots, get_free_slots, merge_staff_slots
 from app.utils.slug import slugify
 
@@ -25,6 +26,7 @@ class BookingLimitReachedError(Exception):
 class BookingService:
     def __init__(self, session: AsyncSession) -> None:
         self.repo = BookingRepository(session)
+        self.reminders = ReminderRepository(session)
 
     async def business_by_slug(self, slug: str) -> Business | None:
         return await self.repo.business_by_slug(slug)
@@ -57,7 +59,47 @@ class BookingService:
         return await self.repo.customer_bookings(business_id, customer_id)
 
     async def cancel_booking(self, business_id: int, customer_id: int, booking_id: int) -> bool:
-        return await self.repo.cancel_booking(business_id, customer_id, booking_id, datetime.now(timezone.utc) + CANCELLATION_CUTOFF)
+        cancelled = await self.repo.cancel_booking(
+            business_id, customer_id, booking_id,
+            datetime.now(timezone.utc) + CANCELLATION_CUTOFF,
+        )
+        if cancelled:
+            await self.reminders.cancel_pending_for_booking(business_id, booking_id)
+        return cancelled
+
+    async def admin_bookings(
+        self, business_id: int, start_utc: datetime, end_utc: datetime, *,
+        staff_id: int | None = None, offset: int = 0, limit: int = 8,
+    ) -> list[tuple[Booking, Customer, Service, Staff]]:
+        return await self.repo.admin_bookings(
+            business_id, start_utc, end_utc, staff_id=staff_id, offset=offset, limit=limit,
+        )
+
+    async def admin_booking_summary(
+        self, business_id: int, start_utc: datetime, end_utc: datetime, *, staff_id: int | None = None,
+    ) -> tuple[int, Decimal]:
+        return await self.repo.admin_booking_summary(business_id, start_utc, end_utc, staff_id=staff_id)
+
+    async def active_staff(self, business_id: int) -> list[Staff]:
+        return await self.repo.active_staff_for_business(business_id)
+
+    async def transition_booking_status(
+        self, business_id: int, booking_id: int, status: str,
+    ) -> tuple[Booking, Customer, Service, Staff] | None:
+        updated = await self.repo.transition_booking_status(
+            business_id, booking_id, status, datetime.now(timezone.utc),
+        )
+        if updated is not None and status in {"cancelled", "done", "no_show"}:
+            await self.reminders.cancel_pending_for_booking(business_id, booking_id)
+        return updated
+
+    async def search_customers(
+        self, business_id: int, query: str | None, *, offset: int = 0, limit: int = 10,
+    ) -> tuple[list[tuple[Customer, int]], int]:
+        return await self.repo.search_customers(business_id, query, offset=offset, limit=limit)
+
+    async def customer_profile(self, business_id: int, customer_id: int) -> tuple[Customer, list[tuple[Booking, Service, Staff]], int, int] | None:
+        return await self.repo.customer_profile(business_id, customer_id)
 
     async def customer_booking_details(self, business_id: int, customer_id: int) -> list[tuple[Booking, Service, Staff]]:
         return await self.repo.customer_booking_details(business_id, customer_id)

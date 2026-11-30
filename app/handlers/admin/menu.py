@@ -1,4 +1,4 @@
-from aiogram import F, Router
+from aiogram import Bot, Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
@@ -16,12 +16,7 @@ async def open_menu(message: Message, t: Translator) -> None:
     await message.answer(t("admin_menu_title"), reply_markup=admin_menu_keyboard(t))
 
 
-@router.message(LocalizedText("admin_today"), IsBusinessAdmin())
-async def today_soon(message: Message, t: Translator) -> None:
-    await message.answer(t("admin_coming_soon"))
-
-
 @router.message(LocalizedText("admin_customer_link"), IsBusinessAdmin())
-async def customer_link(message: Message, business: Business, bot, t: Translator) -> None:
+async def customer_link(message: Message, business: Business, bot: Bot, t: Translator) -> None:
     me = await bot.get_me()
     await message.answer(t("admin_customer_link_text", link=f"https://t.me/{me.username}?start={business.slug}"))

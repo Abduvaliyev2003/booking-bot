@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from datetime import datetime, timezone
 
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
@@ -42,11 +43,26 @@ class ScheduleCallback(CallbackData, prefix="sch"):
     weekday: int
 
 
+class AdminBookingCallback(CallbackData, prefix="abk"):
+    action: str
+    period: str
+    staff_id: int
+    booking_id: int
+    page: int
+
+
+class AdminCustomerCallback(CallbackData, prefix="acust"):
+    action: str
+    customer_id: int
+    page: int
+
+
 def admin_menu_keyboard(t: Translator) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=t("admin_services")), KeyboardButton(text=t("admin_staff"))],
             [KeyboardButton(text=t("admin_schedule")), KeyboardButton(text=t("admin_today"))],
+            [KeyboardButton(text=t("admin_tomorrow")), KeyboardButton(text=t("admin_customers"))],
             [KeyboardButton(text=t("admin_customer_link"))],
         ],
         resize_keyboard=True,
@@ -152,4 +168,73 @@ def schedule_days_keyboard(staff_id: int, selected: set[int], t: Translator) -> 
     builder.button(text=t("admin_continue"), callback_data=ScheduleCallback(action="continue", staff_id=staff_id, weekday=-1).pack())
     builder.button(text=t("admin_add_day_off"), callback_data=ScheduleCallback(action="day_off", staff_id=staff_id, weekday=-1).pack())
     builder.adjust(4, 3, 1, 2)
+    return builder.as_markup()
+
+
+def admin_bookings_keyboard(
+    rows: Iterable[tuple[object, object, object, object]],
+    staff: Iterable[Staff],
+    *,
+    period: str,
+    staff_id: int,
+    page: int,
+    total: int,
+    t: Translator,
+) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    staff = list(staff)
+    row_sizes: list[int] = []
+    for booking, _customer, _service, _member in rows:
+        if booking.status not in {"pending", "confirmed"}:
+            continue
+        actions = [
+            ("done", t("admin_booking_done")),
+            ("no_show", t("admin_booking_no_show")),
+            ("cancel", t("admin_booking_cancel")),
+        ]
+        if booking.start_at > datetime.now(timezone.utc):
+            actions = actions[2:]
+        for action, label in actions:
+            builder.button(
+                text=f"#{booking.id} {label}",
+                callback_data=AdminBookingCallback(action=action, period=period, staff_id=staff_id, booking_id=booking.id, page=page).pack(),
+            )
+        row_sizes.append(len(actions))
+    builder.button(
+        text=t("admin_all_staff"),
+        callback_data=AdminBookingCallback(action="filter", period=period, staff_id=0, booking_id=0, page=0).pack(),
+    )
+    for member in staff:
+        builder.button(
+            text=("✓ " if member.id == staff_id else "") + member.name[:55],
+            callback_data=AdminBookingCallback(action="filter", period=period, staff_id=member.id, booking_id=0, page=0).pack(),
+        )
+    filter_buttons = 1 + len(staff)
+    row_sizes.extend([min(3, filter_buttons - start) for start in range(0, filter_buttons, 3)])
+    if page > 0:
+        builder.button(text=t("admin_previous"), callback_data=AdminBookingCallback(action="page", period=period, staff_id=staff_id, booking_id=0, page=page - 1).pack())
+    if (page + 1) * 8 < total:
+        builder.button(text=t("admin_next"), callback_data=AdminBookingCallback(action="page", period=period, staff_id=staff_id, booking_id=0, page=page + 1).pack())
+    if (page > 0) or ((page + 1) * 8 < total):
+        row_sizes.append(2)
+    if row_sizes:
+        builder.adjust(*row_sizes)
+    return builder.as_markup()
+
+
+def admin_customer_list_keyboard(
+    customers: Iterable[tuple[object, int]], *, page: int, total: int, t: Translator,
+) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for customer, visits in customers:
+        builder.button(
+            text=f"{customer.name[:24]} · {customer.phone[:16]} · {t('admin_customer_visits', count=visits)}",
+            callback_data=AdminCustomerCallback(action="view", customer_id=customer.id, page=page).pack(),
+        )
+    builder.button(text=t("admin_customer_search"), callback_data=AdminCustomerCallback(action="search", customer_id=0, page=0).pack())
+    if page > 0:
+        builder.button(text=t("admin_previous"), callback_data=AdminCustomerCallback(action="page", customer_id=0, page=page - 1).pack())
+    if (page + 1) * 10 < total:
+        builder.button(text=t("admin_next"), callback_data=AdminCustomerCallback(action="page", customer_id=0, page=page + 1).pack())
+    builder.adjust(1)
     return builder.as_markup()

@@ -26,6 +26,7 @@ class BookingSlotCallback(CallbackData, prefix="bslot"):
 
 class MyBookingCallback(CallbackData, prefix="mybook"):
     action: str
+    business_id: int
     booking_id: int
 
 
@@ -81,20 +82,29 @@ def confirmation_keyboard(t: Translator) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def booking_cancel_confirmation(booking_id: int, t: Translator) -> InlineKeyboardMarkup:
+def booking_cancel_confirmation(business_id: int, booking_id: int, t: Translator) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text=t("booking_confirm"), callback_data=MyBookingCallback(action="cancel", booking_id=booking_id).pack())
-    builder.button(text=t("booking_keep"), callback_data=MyBookingCallback(action="keep", booking_id=booking_id).pack())
+    builder.button(text=t("booking_confirm"), callback_data=MyBookingCallback(action="cancel", business_id=business_id, booking_id=booking_id).pack())
+    builder.button(text=t("booking_keep"), callback_data=MyBookingCallback(action="keep", business_id=business_id, booking_id=booking_id).pack())
     builder.adjust(2)
     return builder.as_markup()
 
 
-def my_bookings_keyboard(bookings: Iterable[tuple[Booking, Service, Staff]], timezone_name: str, t: Translator) -> InlineKeyboardMarkup:
+def my_bookings_keyboard(bookings: Iterable[tuple[Booking, Service, Staff]], business_id: int, timezone_name: str, t: Translator) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     zone = ZoneInfo(timezone_name)
     for booking, service, staff in bookings:
         local = booking.start_at.astimezone(zone)
         label = f"{local:%d.%m %H:%M} · {service.name} · {staff.name}"
-        builder.button(text=label, callback_data=MyBookingCallback(action="prompt", booking_id=booking.id).pack())
+        builder.button(text=label, callback_data=MyBookingCallback(action="prompt", business_id=business_id, booking_id=booking.id).pack())
     builder.adjust(1)
+    return builder.as_markup()
+
+
+def reminder_cancel_keyboard(business_id: int, booking_id: int, cancel_label: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text=cancel_label,
+        callback_data=MyBookingCallback(action="prompt", business_id=business_id, booking_id=booking_id).pack(),
+    )
     return builder.as_markup()

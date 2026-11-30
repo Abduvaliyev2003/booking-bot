@@ -4,6 +4,7 @@ from redis.asyncio import Redis
 
 from app.config import Settings
 from app.handlers import build_router
+from app.handlers.errors import handle_error
 from app.middlewares.business import BusinessMiddleware
 from app.middlewares.db_session import DbSessionMiddleware
 from app.middlewares.i18n import LocaleMiddleware
@@ -15,6 +16,7 @@ def create_dispatcher(settings: Settings) -> tuple[Bot, Dispatcher, Redis]:
     storage = RedisStorage(redis=redis)
     bot = Bot(token=settings.bot_token.get_secret_value())
     dispatcher = Dispatcher(storage=storage)
+    dispatcher.errors.register(handle_error)
     dispatcher.include_router(build_router())
     dispatcher.update.outer_middleware(DbSessionMiddleware())
     throttle = ThrottlingMiddleware(redis)

@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, select, text
+from sqlalchemy import and_, case, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -175,6 +175,107 @@ class BookingRepository:
     async def bookings_for_day(self, business_id: int, day_start_utc: datetime, day_end_utc: datetime) -> list[Booking]:
         return list((await self.session.scalars(select(Booking).where(Booking.business_id == business_id,
             Booking.start_at >= day_start_utc, Booking.start_at < day_end_utc).order_by(Booking.start_at))).all())
+
+    async def admin_bookings(
+        self, business_id: int, day_start_utc: datetime, day_end_utc: datetime,
+        *, staff_id: int | None = None, offset: int = 0, limit: int = 8,
+    ) -> list[tuple[Booking, Customer, Service, Staff]]:
+        query = select(Booking, Customer, Service, Staff).join(
+            Customer, and_(Customer.id == Booking.customer_id, Customer.business_id == business_id),
+        ).join(Service, and_(Service.id == Booking.service_id, Service.business_id == business_id)).join(
+            Staff, and_(Staff.id == Booking.staff_id, Staff.business_id == business_id),
+        ).where(
+            Booking.business_id == business_id,
+            Booking.start_at >= day_start_utc,
+            Booking.start_at < day_end_utc,
+        )
+        if staff_id is not None:
+            query = query.where(Booking.staff_id == staff_id)
+        query = query.order_by(Booking.start_at, Booking.id).offset(max(0, offset)).limit(max(1, limit))
+        return [tuple(row) for row in (await self.session.execute(query)).all()]
+
+    async def admin_booking_summary(
+        self, business_id: int, day_start_utc: datetime, day_end_utc: datetime,
+        *, staff_id: int | None = None,
+    ) -> tuple[int, Decimal]:
+        filters = [
+            Booking.business_id == business_id,
+            Booking.start_at >= day_start_utc,
+            Booking.start_at < day_end_utc,
+        ]
+        if staff_id is not None:
+            filters.append(Booking.staff_id == staff_id)
+        query = select(
+            func.count(Booking.id),
+            func.coalesce(func.sum(case((Booking.status.in_(["confirmed", "done"]), Booking.price), else_=0)), 0),
+        ).where(*filters)
+        count, revenue = (await self.session.execute(query)).one()
+        return int(count or 0), Decimal(revenue or 0)
+
+    async def active_staff_for_business(self, business_id: int) -> list[Staff]:
+        query = select(Staff).where(Staff.business_id == business_id, Staff.is_active.is_(True)).order_by(Staff.id)
+        return list((await self.session.scalars(query)).all())
+
+    async def transition_booking_status(
+        self, business_id: int, booking_id: int, new_status: str, now: datetime,
+    ) -> tuple[Booking, Customer, Service, Staff] | None:
+        if new_status not in {"done", "no_show", "cancelled"}:
+            raise ValueError("invalid_status")
+        booking = await self.session.scalar(select(Booking).where(
+            Booking.business_id == business_id, Booking.id == booking_id,
+        ).with_for_update())
+        if booking is None or booking.status not in {"pending", "confirmed"}:
+            return None
+        if new_status in {"done", "no_show"} and booking.start_at > now:
+            return None
+        booking.status = new_status
+        await self.session.flush()
+        details = await self.booking_details(business_id, booking_id)
+        if details is None:
+            return None
+        current_booking, customer, staff, service = details
+        return current_booking, customer, service, staff
+
+    async def search_customers(
+        self, business_id: int, query_text: str | None, *, offset: int = 0, limit: int = 10,
+    ) -> tuple[list[tuple[Customer, int]], int]:
+        filters = [Customer.business_id == business_id]
+        if query_text:
+            pattern = f"%{query_text.strip()}%"
+            filters.append(or_(Customer.name.ilike(pattern), Customer.phone.ilike(pattern)))
+        visit_count = func.count(Booking.id).label("visit_count")
+        base = select(Customer.id).where(*filters)
+        total = int(await self.session.scalar(select(func.count()).select_from(base.subquery())) or 0)
+        query = select(Customer, visit_count).outerjoin(
+            Booking,
+            and_(Booking.business_id == business_id, Booking.customer_id == Customer.id, Booking.status == "done"),
+        ).where(*filters).group_by(Customer.id).order_by(Customer.name, Customer.id).offset(offset).limit(limit)
+        rows = (await self.session.execute(query)).all()
+        return [(customer, int(count)) for customer, count in rows], total
+
+    async def customer_profile(self, business_id: int, customer_id: int) -> tuple[Customer, list[tuple[Booking, Service, Staff]], int, int] | None:
+        customer = await self.session.scalar(select(Customer).where(
+            Customer.business_id == business_id, Customer.id == customer_id,
+        ))
+        if customer is None:
+            return None
+        history_query = select(Booking, Service, Staff).join(
+            Service, and_(Service.id == Booking.service_id, Service.business_id == business_id),
+        ).join(Staff, and_(Staff.id == Booking.staff_id, Staff.business_id == business_id)).where(
+            Booking.business_id == business_id, Booking.customer_id == customer_id,
+        ).order_by(Booking.start_at.desc()).limit(5)
+        history = [tuple(row) for row in (await self.session.execute(history_query)).all()]
+        visits = int(await self.session.scalar(select(func.count(Booking.id)).where(
+            Booking.business_id == business_id,
+            Booking.customer_id == customer_id,
+            Booking.status == "done",
+        )) or 0)
+        no_show = int(await self.session.scalar(select(func.count(Booking.id)).where(
+            Booking.business_id == business_id,
+            Booking.customer_id == customer_id,
+            Booking.status == "no_show",
+        )) or 0)
+        return customer, history, visits, no_show
 
     async def active_business_ids(self) -> list[int]:
         return list((await self.session.scalars(select(Business.id).where(Business.status == "active"))).all())

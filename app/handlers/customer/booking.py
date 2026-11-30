@@ -153,8 +153,6 @@ async def confirm_booking(callback: CallbackQuery, state: FSMContext, session: A
         await callback.message.answer(tr["no_slots"])
         await callback.answer()
         return
-    from app.services.reminders import enqueue_reminders
-    await enqueue_reminders(repo, business.id, booking)
     details = await repo.booking_details(business.id, booking.id)
     when = booking.start_at.astimezone(ZoneInfo(business.timezone)).strftime("%d.%m.%Y %H:%M")
     await callback.message.answer(tr["booking_done"].format(when=when))

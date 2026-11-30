@@ -1,8 +1,5 @@
-import logging
-
-from aiogram import Bot, F, Router
+from aiogram import F, Router
 from aiogram.filters import CommandObject, CommandStart, Filter
-from aiogram.types.error_event import ErrorEvent
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,10 +8,9 @@ from app.db.models import Business
 from app.keyboards.inline import language_keyboard
 from app.keyboards.reply import contact_keyboard, main_menu_keyboard
 from app.services.start import StartService
-from app.utils.i18n import Translator, translator, translate
+from app.utils.i18n import Translator, translator
 
 router = Router(name="start")
-logger = logging.getLogger(__name__)
 
 
 class MainMenuActionFilter(Filter):
@@ -96,13 +92,3 @@ async def save_customer_contact(
 @router.message(MainMenuActionFilter())
 async def menu_coming_soon(message: Message, t: Translator) -> None:
     await message.answer(t("coming_soon"))
-
-
-@router.errors()
-async def error_handler(event: ErrorEvent, exception: Exception, **kwargs):
-    logger.exception("Unhandled update error", exc_info=exception)
-    update = event.update
-    message = update.message or (update.callback_query.message if update.callback_query else None)
-    if message:
-        await message.answer(translate(kwargs.get("lang", "uz"), "error"))
-    return True
