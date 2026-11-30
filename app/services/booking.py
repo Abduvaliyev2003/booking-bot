@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -6,8 +6,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Booking, Business, Customer, Service, Staff
 from app.repositories.booking import BookingRepository
-from app.services.slots import TimeRange, calculate_slots
+from app.services.slots import TimeRange, calculate_slots, get_free_slots, merge_staff_slots
 from app.utils.slug import slugify
+
+
+BOOKING_HORIZON_DAYS = 14
+CANCELLATION_CUTOFF = timedelta(hours=1)
+
+
+class BookingConflictError(Exception):
+    """The requested time is no longer available."""
+
+
+class BookingLimitReachedError(Exception):
+    """The business has reached its monthly plan booking limit."""
 
 
 class BookingService:
@@ -45,7 +57,13 @@ class BookingService:
         return await self.repo.customer_bookings(business_id, customer_id)
 
     async def cancel_booking(self, business_id: int, customer_id: int, booking_id: int) -> bool:
-        return await self.repo.cancel_booking(business_id, customer_id, booking_id)
+        return await self.repo.cancel_booking(business_id, customer_id, booking_id, datetime.now(timezone.utc) + CANCELLATION_CUTOFF)
+
+    async def customer_booking_details(self, business_id: int, customer_id: int) -> list[tuple[Booking, Service, Staff]]:
+        return await self.repo.customer_booking_details(business_id, customer_id)
+
+    async def customer_booking_detail(self, business_id: int, customer_id: int, booking_id: int) -> tuple[Booking, Service, Staff] | None:
+        return await self.repo.customer_booking_detail(business_id, customer_id, booking_id)
 
     async def owner_business(self, tg_id: int) -> Business | None:
         return await self.repo.owner_business(tg_id)
@@ -106,10 +124,99 @@ class BookingService:
                 valid_local_times.append(slot)
         return valid_local_times
 
-    async def create(self, business_id: int, customer_id: int, staff_id: int, service_id: int, local_start: datetime) -> Booking:
+    async def available_slots(
+        self, business_id: int, service_id: int, day: date, *, staff_id: int | None = None,
+        now: datetime | None = None,
+    ) -> list[tuple[datetime, Staff]]:
+        """List UTC starts and a suitable staff member for each start."""
         business = await self.repo.business_by_id(business_id)
         service = await self.repo.service(business_id, service_id)
-        if business is None or service is None or await self.repo.staff(business_id, staff_id, service_id) is None:
+        if business is None or service is None:
+            return []
+        local_today = datetime.now(ZoneInfo(business.timezone)).date()
+        if not local_today <= day < local_today + timedelta(days=BOOKING_HORIZON_DAYS):
+            return []
+        candidates = await self.repo.list_staff(business_id, service_id)
+        if staff_id is not None:
+            selected = await self.repo.staff(business_id, staff_id, service_id)
+            if selected is None:
+                return []
+            candidates = [selected]
+        slots_by_staff: dict[int, list[datetime]] = {}
+        members = {member.id: member for member in candidates}
+        for member in candidates:
+            hours, bookings, is_day_off = await self.repo.availability_data(business_id, member.id, day)
+            if not hours or is_day_off:
+                continue
+            slots_by_staff[member.id] = get_free_slots(
+                date=day,
+                service_duration_min=service.duration_min,
+                working_hours=hours,
+                busy_intervals=[TimeRange(item.start_at, item.end_at) for item in bookings],
+                day_off=is_day_off,
+                tz=business.timezone,
+                now=now,
+            )
+        return [(instant, members[staff_id]) for instant, staff_id in merge_staff_slots(slots_by_staff)]
+
+    async def create_booking(
+        self, *, business_id: int, customer_id: int, service_id: int,
+        start_at: datetime, staff_id: int | None = None,
+    ) -> tuple[Booking, Staff, Service]:
+        """Recheck a slot under an advisory lock, then insert in the caller's transaction."""
+        business = await self.repo.business_by_id(business_id)
+        customer = await self.repo.customer_by_id(business_id, customer_id)
+        service = await self.repo.service(business_id, service_id)
+        if business is None or customer is None or service is None or start_at.tzinfo is None:
             raise ValueError("invalid_selection")
-        start_utc = local_start.replace(tzinfo=ZoneInfo(business.timezone)).astimezone(timezone.utc)
-        return await self.repo.create_booking(business_id=business_id, customer_id=customer_id, staff_id=staff_id, service=service, start_at=start_utc)
+        local_now = datetime.now(ZoneInfo(business.timezone))
+        month_start = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        next_month = (month_start.replace(day=28) + timedelta(days=4)).replace(day=1)
+        month_start_utc = month_start.astimezone(timezone.utc)
+        next_month_utc = next_month.astimezone(timezone.utc)
+        await self.repo.lock_business_month(business_id, month_start.strftime("%Y-%m"))
+        plan = await self.repo.plan_for_business(business_id)
+        if plan is not None and plan.max_bookings is not None:
+            used = await self.repo.monthly_booking_count(business_id, month_start_utc, next_month_utc)
+            if used >= plan.max_bookings:
+                raise BookingLimitReachedError
+        utc_start = start_at.astimezone(timezone.utc)
+        local_day = utc_start.astimezone(ZoneInfo(business.timezone)).date()
+        if staff_id is not None:
+            candidates = [await self.repo.staff(business_id, staff_id, service_id)]
+        else:
+            candidates = await self.repo.list_staff(business_id, service_id)
+        candidates = [member for member in candidates if member is not None]
+        for member in candidates:
+            options = await self.available_slots(business_id, service_id, local_day, staff_id=member.id)
+            if utc_start not in {instant for instant, _ in options}:
+                continue
+            await self.repo.lock_staff_day(business_id, member.id, local_day)
+            # The lock may have been awaited while another customer committed.
+            options = await self.available_slots(business_id, service_id, local_day, staff_id=member.id)
+            if utc_start not in {instant for instant, _ in options}:
+                continue
+            try:
+                booking = await self.repo.create_booking(
+                    business_id=business_id, customer_id=customer_id,
+                    staff_id=member.id, service=service, start_at=utc_start,
+                )
+            except ValueError as exc:
+                if str(exc) == "slot_taken":
+                    continue
+                raise
+            await self.repo.add_reminders(business_id, booking)
+            return booking, member, service
+        raise BookingConflictError
+
+    async def create(self, business_id: int, customer_id: int, staff_id: int, service_id: int, local_start: datetime) -> Booking:
+        business = await self.repo.business_by_id(business_id)
+        if business is None:
+            raise ValueError("invalid_selection")
+        if local_start.tzinfo is None:
+            local_start = local_start.replace(tzinfo=ZoneInfo(business.timezone))
+        booking, _, _ = await self.create_booking(
+            business_id=business_id, customer_id=customer_id, staff_id=staff_id,
+            service_id=service_id, start_at=local_start,
+        )
+        return booking

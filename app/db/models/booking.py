@@ -12,6 +12,7 @@ class Booking(Base):
     __tablename__ = "bookings"
     __table_args__ = (
         Index("ix_bookings_business_start", "business_id", "start_at"),
+        Index("ix_bookings_business_created", "business_id", "created_at"),
         CheckConstraint("end_at > start_at", name="times_ordered"),
         CheckConstraint("status IN ('pending', 'confirmed', 'cancelled', 'done', 'no_show')", name="status_valid"),
         ForeignKeyConstraint(["business_id", "customer_id"], ["customers.business_id", "customers.id"], ondelete="RESTRICT"),

@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 class MainMenuActionFilter(Filter):
     async def __call__(self, message: Message, t: Translator) -> bool:
-        return message.text in {t("menu_book"), t("menu_bookings"), t("menu_language")}
+        return message.text == t("menu_language")
 
 
 @router.message(CommandStart())

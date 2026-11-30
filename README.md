@@ -29,8 +29,8 @@ In webhook mode, set `WEBHOOK_BASE_URL`, `WEBHOOK_PATH` and `WEBHOOK_SECRET`. Th
 
 ## Bot commands
 
-- Customers open `https://t.me/<bot>?start=<business-slug>`. First-time customers choose Uzbek or Russian and share their own contact; returning customers see a greeting in their saved language. The main-menu buttons currently reply that the feature is coming soon. Existing `/my_bookings` command and booking callback handlers remain available.
-- A user runs `/register` to create one company on the Free plan. The flow asks for its name, phone, and timezone, then returns the customer deep link. The Free plan allows one active staff member; `alembic upgrade head` creates it if it is not already present.
+- Customers open `https://t.me/<bot>?start=<business-slug>`. First-time customers choose Uzbek or Russian and share their own contact. They can then book a service, select a staff member or “any”, choose an available date and time, and confirm the appointment. `/my_bookings` lists upcoming appointments and lets the customer request cancellation; cancellation is blocked within one hour of start time.
+- A user runs `/register` to create one company on the Free plan. The flow asks for its name, phone, and timezone, then returns the customer deep link. The Free plan allows one active staff member and 50 bookings created per business-local calendar month; `alembic upgrade head` creates it if it is not already present.
 - Owners and `business_users` with the `owner` or `admin` role can open `/admin` or tap **Boshqaruv / Управление**. The menu provides service creation/editing/deactivation, staff creation/deactivation and service assignment, weekly hours, days off with a reason, and the customer link. “Today’s bookings” is marked as coming in a later stage.
 - `/add_service`, `/add_staff`, `/set_hours <staff_id> <weekday 0-6> <HH:MM> <HH:MM>`, `/day_off <staff_id> <YYYY-MM-DD>`, and `/today` legacy commands remain available.
 - New confirmed bookings notify the company owner. The arq worker sends reminders 24 hours and 1 hour before in the business timezone.
@@ -42,7 +42,7 @@ Admin callbacks verify each service and staff ID against the active tenant. Busi
 ## Slot tests
 
 ```bash
-python -m pytest
+python -m pytest tests/test_slots.py
 ```
 
-`app.services.slots.calculate_slots` accepts a local working date and hours, busy ranges, service duration and a day-off flag. Convert stored UTC busy intervals into the business timezone before calling it.
+`app.services.slots.get_free_slots` accepts a local working date, working-hour periods, UTC busy intervals, service duration and a day-off flag. It returns UTC-aware start times; convert to the business timezone only for display. `merge_staff_slots` unions availability and assigns one suitable staff member to each time.

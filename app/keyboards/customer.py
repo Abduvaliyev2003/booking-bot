@@ -1,0 +1,100 @@
+from collections.abc import Iterable
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from aiogram.filters.callback_data import CallbackData
+from aiogram.types import InlineKeyboardMarkup
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+from app.db.models import Booking, Service, Staff
+from app.utils.i18n import Translator
+
+
+class BookingCallback(CallbackData, prefix="book"):
+    action: str
+    item_id: int
+
+
+class BookingDateCallback(CallbackData, prefix="bday"):
+    day: str
+
+
+class BookingSlotCallback(CallbackData, prefix="bslot"):
+    start_ts: int
+    staff_id: int
+
+
+class MyBookingCallback(CallbackData, prefix="mybook"):
+    action: str
+    booking_id: int
+
+
+def service_picker(services: Iterable[Service], t: Translator, *, back: bool = False) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for service in services:
+        builder.button(text=f"{service.name} · {service.price}", callback_data=BookingCallback(action="service", item_id=service.id).pack())
+    if back:
+        builder.button(text=t("booking_back"), callback_data=BookingCallback(action="back_menu", item_id=0).pack())
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def staff_picker(staff: Iterable[Staff], t: Translator) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for member in staff:
+        builder.button(text=member.name, callback_data=BookingCallback(action="staff", item_id=member.id).pack())
+    builder.button(text=t("booking_any_staff"), callback_data=BookingCallback(action="staff", item_id=0).pack())
+    builder.button(text=t("booking_back"), callback_data=BookingCallback(action="back_services", item_id=0).pack())
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def dates_picker(days: Iterable[date], t: Translator, *, back_action: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for day in days:
+        builder.button(text=day.strftime("%d.%m"), callback_data=BookingDateCallback(day=day.isoformat()).pack())
+    builder.button(text=t("booking_back"), callback_data=BookingCallback(action=back_action, item_id=0).pack())
+    builder.adjust(4)
+    return builder.as_markup()
+
+
+def slots_picker(slots: Iterable[tuple[datetime, Staff]], timezone_name: str, t: Translator) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    zone = ZoneInfo(timezone_name)
+    for instant, member in slots:
+        label = instant.astimezone(zone).strftime("%H:%M")
+        builder.button(
+            text=label,
+            callback_data=BookingSlotCallback(start_ts=int(instant.timestamp()), staff_id=member.id).pack(),
+        )
+    builder.button(text=t("booking_back"), callback_data=BookingCallback(action="back_dates", item_id=0).pack())
+    builder.adjust(4)
+    return builder.as_markup()
+
+
+def confirmation_keyboard(t: Translator) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text=t("booking_confirm"), callback_data=BookingCallback(action="confirm", item_id=0).pack())
+    builder.button(text=t("booking_cancel"), callback_data=BookingCallback(action="cancel_flow", item_id=0).pack())
+    builder.button(text=t("booking_back"), callback_data=BookingCallback(action="back_slots", item_id=0).pack())
+    builder.adjust(2, 1)
+    return builder.as_markup()
+
+
+def booking_cancel_confirmation(booking_id: int, t: Translator) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text=t("booking_confirm"), callback_data=MyBookingCallback(action="cancel", booking_id=booking_id).pack())
+    builder.button(text=t("booking_keep"), callback_data=MyBookingCallback(action="keep", booking_id=booking_id).pack())
+    builder.adjust(2)
+    return builder.as_markup()
+
+
+def my_bookings_keyboard(bookings: Iterable[tuple[Booking, Service, Staff]], timezone_name: str, t: Translator) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    zone = ZoneInfo(timezone_name)
+    for booking, service, staff in bookings:
+        local = booking.start_at.astimezone(zone)
+        label = f"{local:%d.%m %H:%M} · {service.name} · {staff.name}"
+        builder.button(text=label, callback_data=MyBookingCallback(action="prompt", booking_id=booking.id).pack())
+    builder.adjust(1)
+    return builder.as_markup()

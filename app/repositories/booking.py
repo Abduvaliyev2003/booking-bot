@@ -2,11 +2,11 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Booking, Business, Customer, DayOff, Reminder, Service, Staff, StaffService, WorkingHours
+from app.db.models import Booking, Business, Customer, DayOff, Plan, Reminder, Service, Staff, StaffService, WorkingHours
 
 
 class BookingRepository:
@@ -73,6 +73,35 @@ class BookingRepository:
             Staff.business_id == business_id, DayOff.staff_id == staff_id, DayOff.day == day))
         return hours, bookings, day_off is not None
 
+    async def lock_staff_day(self, business_id: int, staff_id: int, day: date) -> None:
+        """Serialize booking attempts for one tenant/staff/local day."""
+        await self.session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": f"booking:{business_id}:{staff_id}:{day.isoformat()}"},
+        )
+
+    async def lock_business_month(self, business_id: int, month_key: str) -> None:
+        await self.session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+            {"lock_key": f"booking-quota:{business_id}:{month_key}"},
+        )
+
+    async def plan_for_business(self, business_id: int) -> Plan | None:
+        query = select(Plan).join(Business, Business.plan_id == Plan.id).where(Business.id == business_id)
+        return await self.session.scalar(query)
+
+    async def customer_by_id(self, business_id: int, customer_id: int) -> Customer | None:
+        return await self.session.scalar(select(Customer).where(
+            Customer.business_id == business_id, Customer.id == customer_id, Customer.is_active.is_(True),
+        ))
+
+    async def monthly_booking_count(self, business_id: int, start_utc: datetime, end_utc: datetime) -> int:
+        count = await self.session.scalar(select(func.count(Booking.id)).where(
+            Booking.business_id == business_id, Booking.created_at >= start_utc,
+            Booking.created_at < end_utc, Booking.status != "cancelled",
+        ))
+        return int(count or 0)
+
     async def create_booking(self, *, business_id: int, customer_id: int, staff_id: int, service: Service, start_at: datetime) -> Booking:
         customer = await self.session.scalar(select(Customer.id).where(Customer.business_id == business_id, Customer.id == customer_id, Customer.is_active.is_(True)))
         staff = await self.session.scalar(select(Staff.id).where(Staff.business_id == business_id, Staff.id == staff_id, Staff.is_active.is_(True)))
@@ -81,15 +110,27 @@ class BookingRepository:
             raise ValueError("invalid_selection")
         booking = Booking(business_id=business_id, customer_id=customer_id, staff_id=staff_id, service_id=service.id,
                           start_at=start_at, end_at=start_at + timedelta(minutes=service.duration_min), price=Decimal(service.price), status="confirmed")
-        self.session.add(booking)
         try:
-            await self.session.flush()
-        except IntegrityError:
-            await self.session.rollback()
-            raise ValueError("slot_taken") from None
+            async with self.session.begin_nested():
+                self.session.add(booking)
+                await self.session.flush()
+        except IntegrityError as exc:
+            original = exc.orig
+            constraint = getattr(original, "constraint_name", None) or getattr(
+                getattr(original, "diag", None), "constraint_name", None,
+            )
+            sqlstate = getattr(original, "sqlstate", None)
+            if constraint == "ex_bookings_staff_time_active" or sqlstate == "23P01":
+                raise ValueError("slot_taken") from exc
+            raise
         return booking
 
     async def add_reminders(self, business_id: int, booking: Booking) -> None:
+        owned_booking_id = await self.session.scalar(select(Booking.id).where(
+            Booking.business_id == business_id, Booking.id == booking.id,
+        ))
+        if owned_booking_id is None:
+            raise ValueError("invalid_booking")
         now = datetime.now(timezone.utc)
         for reminder_type, delta in (("24h", timedelta(hours=24)), ("1h", timedelta(hours=1))):
             send_at = booking.start_at - delta
@@ -100,9 +141,31 @@ class BookingRepository:
         return list((await self.session.scalars(select(Booking).where(Booking.business_id == business_id, Booking.customer_id == customer_id,
             Booking.status.in_(["pending", "confirmed"]), Booking.start_at >= datetime.now(timezone.utc)).order_by(Booking.start_at))).all())
 
-    async def cancel_booking(self, business_id: int, customer_id: int, booking_id: int) -> bool:
+    async def customer_booking_details(self, business_id: int, customer_id: int) -> list[tuple[Booking, Service, Staff]]:
+        now = datetime.now(timezone.utc)
+        query = select(Booking, Service, Staff).join(
+            Service, and_(Service.id == Booking.service_id, Service.business_id == business_id),
+        ).join(Staff, and_(Staff.id == Booking.staff_id, Staff.business_id == business_id)).where(
+            Booking.business_id == business_id, Booking.customer_id == customer_id,
+            Booking.status.in_(["pending", "confirmed"]),
+            Booking.start_at >= now,
+        ).order_by(Booking.start_at)
+        return [tuple(row) for row in (await self.session.execute(query)).all()]
+
+    async def customer_booking_detail(self, business_id: int, customer_id: int, booking_id: int) -> tuple[Booking, Service, Staff] | None:
+        now = datetime.now(timezone.utc)
+        query = select(Booking, Service, Staff).join(
+            Service, and_(Service.id == Booking.service_id, Service.business_id == business_id),
+        ).join(Staff, and_(Staff.id == Booking.staff_id, Staff.business_id == business_id)).where(
+            Booking.business_id == business_id, Booking.customer_id == customer_id,
+            Booking.id == booking_id, Booking.status.in_(["pending", "confirmed"]), Booking.start_at >= now,
+        )
+        row = (await self.session.execute(query)).first()
+        return tuple(row) if row else None
+
+    async def cancel_booking(self, business_id: int, customer_id: int, booking_id: int, cutoff: datetime) -> bool:
         booking = await self.session.scalar(select(Booking).where(Booking.business_id == business_id, Booking.customer_id == customer_id,
-            Booking.id == booking_id, Booking.status.in_(["pending", "confirmed"]), Booking.start_at > datetime.now(timezone.utc)))
+            Booking.id == booking_id, Booking.status.in_(["pending", "confirmed"]), Booking.start_at >= cutoff).with_for_update())
         if booking is None:
             return False
         booking.status = "cancelled"

@@ -1,0 +1,100 @@
+import logging
+from zoneinfo import ZoneInfo
+
+from aiogram import Bot, F, Router
+from aiogram.filters import Command
+from aiogram.types import CallbackQuery, Message
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Business
+from app.keyboards.customer import MyBookingCallback, booking_cancel_confirmation, my_bookings_keyboard
+from app.services.booking import BookingService
+from app.services.booking import CANCELLATION_CUTOFF
+from app.utils.i18n import Translator
+
+router = Router(name="customer_my_bookings")
+logger = logging.getLogger(__name__)
+
+
+@router.message(Command("my_bookings"))
+@router.message(F.text, lambda message, t: message.text == t("menu_bookings"))
+async def list_bookings(message: Message, session: AsyncSession, business: Business | None, t: Translator) -> None:
+    if business is None:
+        await message.answer(t("start_link_hint")); return
+    service = BookingService(session)
+    customer = await service.get_customer(business.id, message.from_user.id)
+    details = await service.customer_booking_details(business.id, customer.id) if customer else []
+    if not details:
+        await message.answer(t("no_bookings")); return
+    zone = ZoneInfo(business.timezone)
+    formatted = "\n".join(
+        f"{booking.start_at.astimezone(zone):%d.%m.%Y %H:%M} · {item.name} · {staff.name}"
+        for booking, item, staff in details
+    )
+    await message.answer(t("my_bookings_list", bookings=formatted), reply_markup=my_bookings_keyboard(details, business.timezone, t))
+
+
+@router.callback_query(MyBookingCallback.filter(F.action == "prompt"))
+async def ask_cancel(callback: CallbackQuery, callback_data: MyBookingCallback, session: AsyncSession, business: Business | None, t: Translator) -> None:
+    if business is None:
+        await callback.answer(t("business_missing"), show_alert=True); return
+    service = BookingService(session)
+    customer = await service.get_customer(business.id, callback.from_user.id)
+    detail = await service.customer_booking_detail(business.id, customer.id, callback_data.booking_id) if customer else None
+    if detail is None:
+        await callback.answer(t("booking_stale"), show_alert=True); return
+    booking, item, staff = detail
+    local = booking.start_at.astimezone(ZoneInfo(business.timezone))
+    await callback.message.answer(
+        t("booking_cancel_confirm", when=local.strftime("%d.%m.%Y %H:%M"), service=item.name, staff=staff.name),
+        reply_markup=booking_cancel_confirmation(booking.id, t),
+    )
+    await callback.answer()
+
+
+@router.callback_query(MyBookingCallback.filter(F.action == "keep"))
+async def keep_booking(callback: CallbackQuery, callback_data: MyBookingCallback, session: AsyncSession, business: Business | None, t: Translator) -> None:
+    if business is None:
+        await callback.answer(t("business_missing"), show_alert=True); return
+    service = BookingService(session)
+    customer = await service.get_customer(business.id, callback.from_user.id)
+    detail = await service.customer_booking_detail(business.id, customer.id, callback_data.booking_id) if customer else None
+    if detail is None:
+        await callback.answer(t("booking_stale"), show_alert=True); return
+    await callback.message.answer(t("booking_kept"))
+    await callback.answer()
+
+
+@router.callback_query(MyBookingCallback.filter(F.action == "cancel"))
+async def cancel_booking(callback: CallbackQuery, callback_data: MyBookingCallback, session: AsyncSession, business: Business | None, bot: Bot, t: Translator) -> None:
+    if business is None:
+        await callback.answer(t("business_missing"), show_alert=True); return
+    service = BookingService(session)
+    customer = await service.get_customer(business.id, callback.from_user.id)
+    if customer is None:
+        await callback.answer(t("booking_stale"), show_alert=True); return
+    detail = await service.customer_booking_detail(business.id, customer.id, callback_data.booking_id)
+    if detail is None:
+        await callback.answer(t("booking_stale"), show_alert=True); return
+    booking, item, staff = detail
+    if not await service.cancel_booking(business.id, customer.id, booking.id):
+        hours = max(1, int((CANCELLATION_CUTOFF.total_seconds() + 3599) // 3600))
+        await callback.message.answer(t("cancel_too_late", hours=hours))
+        await callback.answer()
+        return
+    await session.commit()
+    local = booking.start_at.astimezone(ZoneInfo(business.timezone))
+    await callback.message.answer(t("booking_cancelled_detail", when=local.strftime("%d.%m.%Y %H:%M"), service=item.name))
+    recipients = set(await service.booking_notice_recipients(business.id)) | {business.owner_tg_id}
+    notice = t("owner_booking_cancelled", customer=customer.name, phone=customer.phone, service=item.name, when=local.strftime("%d.%m.%Y %H:%M"))
+    for recipient in recipients:
+        try:
+            await bot.send_message(recipient, notice)
+        except Exception:
+            logger.exception("Failed to notify booking cancellation", extra={"business_id": business.id, "booking_id": booking.id, "recipient_id": recipient})
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("mybook:"))
+async def stale_my_booking_callback(callback: CallbackQuery, t: Translator) -> None:
+    await callback.answer(t("booking_stale"), show_alert=True)
