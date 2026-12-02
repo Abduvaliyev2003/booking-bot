@@ -272,13 +272,7 @@ async def confirm_booking(callback: CallbackQuery, state: FSMContext, session: A
     await state.clear()
     await state.update_data(business_id=business.id, business_slug=business.slug, language=customer.language)
     await callback.message.answer(t("booking_done_detail", service=item.name, staff=member.name, when=local.strftime("%d.%m.%Y %H:%M"), price=booking.price))
-    recipients = set(await service.booking_notice_recipients(business.id)) | {business.owner_tg_id}
-    notice = t("owner_booking_notice", customer=customer.name, phone=customer.phone, service=item.name, when=local.strftime("%d.%m.%Y %H:%M"))
-    for recipient in recipients:
-        try:
-            await bot.send_message(recipient, notice)
-        except Exception:
-            logger.exception("Failed to notify booking recipient", extra={"business_id": business.id, "booking_id": booking.id, "recipient_id": recipient})
+    await service.notify_booking_created(bot, business, booking, customer, member, item)
     await callback.answer()
 
 

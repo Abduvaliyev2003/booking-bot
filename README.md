@@ -28,6 +28,21 @@ arq app.worker.settings.WorkerSettings
 In webhook mode, set `WEBHOOK_BASE_URL`, `WEBHOOK_PATH` and `WEBHOOK_SECRET`. The bot listens on port `8080`; route that port through your own proxy.
 Webhook requests are checked against Telegram's secret-token header. `GET /health` checks both PostgreSQL and Redis and responds with HTTP 200 or 503. Configure `SUPERADMIN_IDS` as comma-separated Telegram numeric IDs. `SENTRY_DSN` is optional.
 
+## Mini App API
+
+The FastAPI API shares the bot's PostgreSQL models and booking service. Set `FRONTEND_ORIGIN` to the exact frontend origin, plus `API_HOST` and `API_PORT`. Run the latest migrations first (`alembic upgrade head`), then start the API:
+
+```bash
+set -a
+. ./.env
+set +a
+uvicorn app.api.main:app --host "$API_HOST" --port "$API_PORT"
+```
+
+OpenAPI documentation is at `/docs`. Every `/api/*` request must send `Authorization: tma <Telegram.WebApp.initData>` and `X-Business-Slug: <slug>`. The API validates Telegram's HMAC and rejects init data older than one hour. `/health` checks PostgreSQL and Redis. `FRONTEND_ORIGIN` is the only allowed CORS origin.
+
+The API returns errors as `{ "error": { "code": "...", "message": "..." } }`. Available routes: `GET /api/business`, `GET /api/services`, `GET /api/staff?service_id=...`, `GET /api/available-dates`, `GET /api/slots`, `POST /api/bookings`, `GET /api/bookings/my`, `POST /api/bookings/{id}/cancel`, and `GET/PATCH /api/me`.
+
 ## Bot commands
 
 - Customers open `https://t.me/<bot>?start=<business-slug>`. First-time customers choose Uzbek or Russian and share their own contact. They can then book a service, select a staff member or “any”, choose an available date and time, and confirm the appointment. `/my_bookings` lists upcoming appointments and lets the customer request cancellation; cancellation is blocked within one hour of start time.

@@ -14,6 +14,8 @@ class Business(Base):
     name: Mapped[str] = mapped_column(String(200))
     owner_tg_id: Mapped[int] = mapped_column(BigInteger, index=True)
     phone: Mapped[str] = mapped_column(String(32))
+    address: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    language_default: Mapped[str] = mapped_column(String(2), default="uz", server_default="uz")
     slug: Mapped[str] = mapped_column(String(80), unique=True, index=True)
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
     plan_id: Mapped[int | None] = mapped_column(ForeignKey("plans.id", ondelete="SET NULL"))

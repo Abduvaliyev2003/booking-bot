@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO")
     superadmin_ids: Annotated[list[int], NoDecode] = Field(default_factory=list)
     sentry_dsn: SecretStr | None = None
+    frontend_origin: str | None = None
+    api_host: str = "0.0.0.0"
+    api_port: int = Field(default=8000, ge=1, le=65535)
 
     @field_validator("superadmin_ids", mode="before")
     @classmethod

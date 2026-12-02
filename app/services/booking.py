@@ -1,5 +1,7 @@
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+import logging
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,10 +12,12 @@ from app.repositories.reminder import ReminderRepository
 from app.services.slots import TimeRange, calculate_slots, get_free_slots, merge_staff_slots
 from app.utils.slug import slugify
 from app.services.limits import can_create_booking
+from app.utils.i18n import translator
 
 
 BOOKING_HORIZON_DAYS = 14
 CANCELLATION_CUTOFF = timedelta(hours=1)
+logger = logging.getLogger(__name__)
 
 
 class BookingConflictError(Exception):
@@ -119,6 +123,24 @@ class BookingService:
 
     async def booking_notice_recipients(self, business_id: int) -> list[int]:
         return await self.repo.booking_notice_recipients(business_id)
+
+    async def notify_booking_created(
+        self, bot: Any, business: Business, booking: Booking, customer: Customer,
+        staff: Staff, service: Service,
+    ) -> None:
+        local_start = booking.start_at.astimezone(ZoneInfo(business.timezone))
+        notice = translator(customer.language)(
+            "owner_booking_notice", customer=customer.name, phone=customer.phone or "—",
+            service=service.name, when=local_start.strftime("%d.%m.%Y %H:%M"),
+        )
+        recipients = set(await self.booking_notice_recipients(business.id)) | {business.owner_tg_id}
+        for recipient_id in recipients:
+            try:
+                await bot.send_message(recipient_id, notice)
+            except Exception:
+                logger.exception("Failed to notify booking recipient", extra={
+                    "business_id": business.id, "booking_id": booking.id, "recipient_id": recipient_id,
+                })
 
     async def create_service(self, business_id: int, name: str, price: Decimal, duration_min: int) -> Service:
         return await self.repo.create_service(business_id, name, price, duration_min)
