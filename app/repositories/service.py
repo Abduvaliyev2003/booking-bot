@@ -30,9 +30,9 @@ class ServiceRepository:
 
     async def update(
         self, business_id: int, service_id: int, *, name: str | None = None,
-        price: Decimal | None = None, duration_min: int | None = None,
+        price: Decimal | None = None, duration_min: int | None = None, include_inactive: bool = False,
     ) -> Service | None:
-        service = await self.get(business_id, service_id, active_only=True)
+        service = await self.get(business_id, service_id, active_only=not include_inactive)
         if service is None:
             return None
         if name is not None:

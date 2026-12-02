@@ -41,7 +41,11 @@ uvicorn app.api.main:app --host "$API_HOST" --port "$API_PORT"
 
 OpenAPI documentation is at `/docs`. Every `/api/*` request must send `Authorization: tma <Telegram.WebApp.initData>` and `X-Business-Slug: <slug>`. The API validates Telegram's HMAC and rejects init data older than one hour. `/health` checks PostgreSQL and Redis. `FRONTEND_ORIGIN` is the only allowed CORS origin.
 
-The API returns errors as `{ "error": { "code": "...", "message": "..." } }`. Available routes: `GET /api/business`, `GET /api/services`, `GET /api/staff?service_id=...`, `GET /api/available-dates`, `GET /api/slots`, `POST /api/bookings`, `GET /api/bookings/my`, `POST /api/bookings/{id}/cancel`, and `GET/PATCH /api/me`.
+The API returns errors as `{ "error": { "code": "...", "message": "..." } }`. Customer routes include `GET /api/business`, `GET /api/services`, `GET /api/staff?service_id=...`, `GET /api/available-dates`, `GET /api/slots`, `POST /api/bookings`, `GET /api/bookings/my`, `POST /api/bookings/{id}/cancel`, and `GET/PATCH /api/me`. `/api/me` includes the tenant-specific `role` (`customer`, `admin`, or `owner`).
+
+Business owners and admins listed in that tenant's `business_users` table can use `/api/admin/*`. Customer accounts and administrators from another company receive `403 forbidden`. Admin routes cover paginated booking lists and status changes, service and staff management, complete staff schedule replacement and days off, customer search/cards, SQL aggregated reports, and current plan/usage. All returned customer/contact details are tenant-scoped. Admin changes are logged with actor ID, tenant, action, and affected object ID; phone numbers are excluded. Revenue in reports currently counts `done` bookings (`REVENUE_STATUSES` in `app/api/routers/admin/stats.py` controls this).
+
+Admin date filters use the business timezone. Date ranges over 366 days are rejected. Lists accept `page` and `page_size` (1–100). Working hours reject invalid weekdays, end times not after start, and overlaps within a weekday. Service and staff IDs are checked against the current tenant; status transitions use the bot's booking service so reminders are cancelled with the same rules as bot operations.
 
 ## Bot commands
 

@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from app.api.errors import APIError, register_error_handlers
 from app.api.routers import bookings, business, catalog, me, slots
+from app.api.routers.admin import router as admin_router
 from app.config import get_settings
 from app.db.session import SessionFactory, engine
 
@@ -42,7 +43,7 @@ def create_app() -> FastAPI:
             CORSMiddleware,
             allow_origins=[settings.frontend_origin.rstrip("/")],
             allow_credentials=False,
-            allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+            allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "X-Business-Slug", "Content-Type"],
         )
     register_error_handlers(application)
@@ -51,6 +52,7 @@ def create_app() -> FastAPI:
     application.include_router(slots.router)
     application.include_router(bookings.router)
     application.include_router(me.router)
+    application.include_router(admin_router)
 
     @application.get("/health", tags=["health"])
     async def health() -> dict[str, str]:

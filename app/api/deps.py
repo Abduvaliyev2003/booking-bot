@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.db.models import Business, Customer
 from app.db.session import SessionFactory
 from app.repositories.business import BusinessRepository
+from app.repositories.business_user import BusinessUserRepository
 from app.services.start import StartService
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,17 @@ async def get_customer(
         name=" ".join(part for part in (user.first_name, user.last_name) if part)[:200],
         language=language,
     )
+
+
+async def require_admin(
+    user: TelegramWebAppUser = Depends(get_user),
+    business: Business = Depends(get_business),
+    session: AsyncSession = Depends(get_session),
+) -> str:
+    role = await BusinessUserRepository(session).role_for(business.id, user.id)
+    if role not in {"owner", "admin"}:
+        raise APIError("forbidden", "Business administrator access is required", 403)
+    return role
 
 
 async def enforce_rate_limit(
