@@ -1,8 +1,10 @@
-from sqlalchemy import select, update
+from datetime import datetime, timezone
+
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Customer
+from app.db.models import Booking, Business, Customer
 from app.utils.phone import normalize_uzbek_phone
 
 
@@ -15,6 +17,28 @@ class CustomerRepository:
             Customer.business_id == business_id,
             Customer.tg_id == tg_id,
         ))
+
+    async def businesses_for_telegram_user(self, tg_id: int, *, limit: int = 5) -> list[tuple[Business, Customer, datetime | None]]:
+        """Return active customer tenants, with each customer's latest past visit."""
+        latest_visit = func.max(Booking.start_at).label("last_visit")
+        query = select(Business, Customer, latest_visit).join(
+            Customer, Customer.business_id == Business.id,
+        ).outerjoin(
+            Booking,
+            and_(
+                Booking.business_id == Customer.business_id,
+                Booking.customer_id == Customer.id,
+                Booking.start_at < datetime.now(timezone.utc),
+                Booking.status.in_(("done", "confirmed")),
+            ),
+        ).where(
+            Customer.tg_id == tg_id,
+            Customer.is_active.is_(True),
+            Business.status == "active",
+        ).group_by(Business.id, Customer.id).order_by(
+            latest_visit.desc().nullslast(), Customer.created_at.desc(), Business.id,
+        ).limit(max(1, limit))
+        return [(business, customer, last_visit) for business, customer, last_visit in (await self.session.execute(query)).all()]
 
     async def create_mini_app_customer(self, *, business_id: int, tg_id: int, name: str, language: str) -> Customer:
         statement = insert(Customer).values(

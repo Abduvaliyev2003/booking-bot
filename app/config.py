@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     webhook_path: str = "/telegram/webhook"
     webhook_secret: SecretStr | None = None
     bot_username: str | None = None
+    miniapp_name: str | None = None
+    support_username: str | None = None
     log_level: str = Field(default="INFO")
     superadmin_ids: Annotated[list[int], NoDecode] = Field(default_factory=list)
     sentry_dsn: SecretStr | None = None

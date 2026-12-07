@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Business
@@ -19,6 +19,7 @@ from app.services.booking import BookingConflictError, BookingLimitReachedError,
 from app.keyboards.billing import upgrade_keyboard
 from app.states.booking import BookingFlow
 from app.utils.i18n import Translator
+from app.services.start import StartService
 
 router = Router(name="customer_booking_flow")
 logger = logging.getLogger(__name__)
@@ -54,14 +55,36 @@ async def _show_dates(message: Message, state: FSMContext, service: BookingServi
 @router.message(Command("book"))
 async def begin_booking(message: Message, state: FSMContext, session: AsyncSession, business: Business | None, t: Translator) -> None:
     if business is None:
-        await message.answer(t("start_link_hint")); return
+        businesses = await StartService(session).businesses_for_customer(message.from_user.id)
+        if not businesses:
+            await message.answer(t("start_link_hint")); return
+        buttons = [[InlineKeyboardButton(text=row[0].name, callback_data=f"bookbiz:{row[0].slug}")] for row in businesses]
+        await message.answer(t("choose_business_for_booking"), reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+        return
+    await start_booking_for_business(message, state, session, business, t, message.from_user.id)
+
+
+async def start_booking_for_business(message: Message, state: FSMContext, session: AsyncSession, business: Business, t: Translator, tg_id: int) -> None:
     service = BookingService(session)
-    customer = await service.get_customer(business.id, message.from_user.id)
+    customer = await service.get_customer(business.id, tg_id)
     if customer is None:
         await message.answer(t("contact_prompt"), reply_markup=contact_keyboard(t)); return
     await state.update_data(business_id=business.id, business_slug=business.slug, service_id=None, staff_id=0)
     await state.set_state(BookingFlow.service)
     await _show_services(message, service, business.id, t)
+
+
+@router.callback_query(F.data.startswith("bookbiz:"))
+async def choose_business_for_booking(callback: CallbackQuery, state: FSMContext, session: AsyncSession, t: Translator) -> None:
+    slug = callback.data.split(":", 1)[1]
+    business = await StartService(session).business_by_slug(slug)
+    if business is None:
+        await callback.answer(t("business_missing"), show_alert=True)
+        return
+    await state.clear()
+    await state.update_data(business_id=business.id, business_slug=business.slug)
+    await start_booking_for_business(callback.message, state, session, business, t, callback.from_user.id)
+    await callback.answer()
 
 
 @router.callback_query(BookingCallback.filter(F.action == "back_menu"), BookingFlow.service)

@@ -1,5 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from datetime import datetime
+
 from app.db.models import Business, Customer
 from app.repositories.business import BusinessRepository
 from app.repositories.customer import CustomerRepository
@@ -15,6 +17,9 @@ class StartService:
 
     async def customer(self, business_id: int, tg_id: int) -> Customer | None:
         return await self.customers.get_by_telegram_id(business_id, tg_id)
+
+    async def businesses_for_customer(self, tg_id: int, limit: int = 5) -> list[tuple[Business, Customer, datetime | None]]:
+        return await self.customers.businesses_for_telegram_user(tg_id, limit=limit)
 
     async def ensure_mini_app_customer(
         self, *, business_id: int, tg_id: int, name: str, language: str,

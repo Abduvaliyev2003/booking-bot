@@ -10,6 +10,7 @@ from app.db.session import engine
 from app.loader import create_dispatcher
 from app.utils.logger import configure_logging
 from app.utils.sentry import configure_sentry
+from app.utils.commands import set_startup_commands
 
 
 async def main() -> None:
@@ -19,6 +20,7 @@ async def main() -> None:
     bot, dispatcher, redis = create_dispatcher(settings)
     runner: web.AppRunner | None = None
     try:
+        await set_startup_commands(bot)
         if settings.mode == "polling":
             await bot.delete_webhook(drop_pending_updates=False)
             await dispatcher.start_polling(bot, allowed_updates=dispatcher.resolve_used_update_types())

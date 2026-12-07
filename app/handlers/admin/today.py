@@ -2,11 +2,14 @@ from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from aiogram import Router
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Business
 from app.filters.roles import IsBusinessAdmin, LocalizedText
+from app.repositories.business_user import BusinessUserRepository
 from app.keyboards.admin import admin_bookings_keyboard
 from app.services.booking import BookingService
 from app.utils.i18n import Translator
@@ -70,6 +73,23 @@ async def render_booking_page(
 @router.message(LocalizedText("admin_today"), IsBusinessAdmin())
 async def today(message: Message, business: Business, session: AsyncSession, t: Translator) -> None:
     await render_booking_page(message, period="today", staff_id=0, page=0, business=business, session=session, t=t)
+
+
+@router.message(Command("today"))
+async def today_command(message: Message, state: FSMContext, session: AsyncSession, business: Business | None, t: Translator) -> None:
+    selected = business
+    repository = BusinessUserRepository(session)
+    if selected is None or (
+        selected.owner_tg_id != message.from_user.id
+        and await repository.role_for(selected.id, message.from_user.id) not in {"owner", "admin"}
+    ):
+        available = await repository.businesses_for_user(message.from_user.id)
+        selected = available[0] if available else None
+    if selected is None:
+        await message.answer(t("admin_forbidden"))
+        return
+    await state.update_data(business_id=selected.id, business_slug=selected.slug)
+    await render_booking_page(message, period="today", staff_id=0, page=0, business=selected, session=session, t=t)
 
 
 @router.message(LocalizedText("admin_tomorrow"), IsBusinessAdmin())

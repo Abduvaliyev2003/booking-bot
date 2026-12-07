@@ -16,6 +16,7 @@ from app.states.admin import RegisterBusinessFlow
 from app.utils.i18n import Translator, translator
 from app.config import get_settings
 from app.utils.phone import normalize_uzbek_phone
+from app.utils.commands import set_user_commands
 
 router = Router(name="admin_register")
 logger = logging.getLogger(__name__)
@@ -138,6 +139,7 @@ async def confirm(callback: CallbackQuery, callback_data: RegisterConfirmCallbac
     link = f"https://t.me/{me.username}?start={business.slug}"
     await state.clear()
     await state.update_data(business_id=business.id, business_slug=business.slug, language=data.get("language", "uz"))
+    await set_user_commands(bot, callback.from_user.id, admin=True)
     await callback.message.answer(t("admin_register_done", link=link))
     for admin_id in get_settings().superadmin_ids:
         try:

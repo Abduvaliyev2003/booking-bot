@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Business
@@ -11,18 +11,31 @@ from app.keyboards.customer import MyBookingCallback, booking_cancel_confirmatio
 from app.services.booking import BookingService
 from app.services.booking import CANCELLATION_CUTOFF
 from app.utils.i18n import Translator, translator
+from app.services.start import StartService
 
 router = Router(name="customer_my_bookings")
 logger = logging.getLogger(__name__)
 
 
+@router.message(Command("mybookings"))
 @router.message(Command("my_bookings"))
 @router.message(F.text, lambda message, t: message.text == t("menu_bookings"))
 async def list_bookings(message: Message, session: AsyncSession, business: Business | None, t: Translator) -> None:
     if business is None:
-        await message.answer(t("start_link_hint")); return
+        businesses = await StartService(session).businesses_for_customer(message.from_user.id)
+        if not businesses:
+            await message.answer(t("start_link_hint")); return
+        markup = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=row[0].name, callback_data=f"mybiz:{row[0].slug}")] for row in businesses
+        ])
+        await message.answer(t("choose_business_for_bookings"), reply_markup=markup)
+        return
+    await render_bookings(message, session, business, t, message.from_user.id)
+
+
+async def render_bookings(message: Message, session: AsyncSession, business: Business, t: Translator, tg_id: int) -> None:
     service = BookingService(session)
-    customer = await service.get_customer(business.id, message.from_user.id)
+    customer = await service.get_customer(business.id, tg_id)
     details = await service.customer_booking_details(business.id, customer.id) if customer else []
     if not details:
         await message.answer(t("no_bookings")); return
@@ -32,6 +45,17 @@ async def list_bookings(message: Message, session: AsyncSession, business: Busin
         for booking, item, staff in details
     )
     await message.answer(t("my_bookings_list", bookings=formatted), reply_markup=my_bookings_keyboard(details, business.id, business.timezone, t))
+
+
+@router.callback_query(F.data.startswith("mybiz:"))
+async def choose_business_for_bookings(callback: CallbackQuery, session: AsyncSession, t: Translator) -> None:
+    slug = callback.data.split(":", 1)[1]
+    business = await StartService(session).business_by_slug(slug)
+    if business is None:
+        await callback.answer(t("business_missing"), show_alert=True)
+    else:
+        await render_bookings(callback.message, session, business, t, callback.from_user.id)
+        await callback.answer()
 
 
 @router.callback_query(MyBookingCallback.filter(F.action == "prompt"))
